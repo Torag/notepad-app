@@ -3,840 +3,456 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="A lightweight, offline-capable multi-note web app with cloud sync, dark mode, case conversion, and search & replace.">
+    <meta name="theme-color" content="#0066cc" id="themeColorMeta">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <title>Notepad</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
-    <link rel="icon" href="https://cdn.iconscout.com/icon/free/png-512/free-notepad-icon-download-in-svg-png-gif-file-formats--note-pencil-education-learning-pack-school-icons-2201003.png?f=webp&w=256" type="image/svg+xml">
-    <style>
-        /* CSS Variables */
-        :root {
-            --primary-color: #007aff;
-            --primary-hover: #005bb5;
-            --toolbar-bg: #f2f2f7;
-            --background-light: #fafafa;
-            --shadow: rgba(0, 0, 0, 0.1);
-            --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            --button-radius: 10px;
-            --input-border: #d1d1d6;
-            --dark-bg: #1c1c1e;
-            --dark-text: #f2f2f7;
-            --dark-toolbar-bg: #2c2c2e;
-            --dark-input-border: #3a3a3c;
-            --dark-shadow: rgba(0, 0, 0, 0.5);
-            --header-bg: #f9f9f9;
-            --header-border: #e0e0e0;
-        }
-
-        /* Global Styles */
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
-        body {
-            font-family: var(--font-family);
-            background-color: var(--background-light);
-            color: #1c1c1e;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-            width: 100vw; /* Ensure body fits the screen width */
-            overflow: hidden; /* Prevent scrolling */
-            margin: 0;
-            transition: background-color 0.3s ease, color 0.3s ease;
-        }
-
-        body.dark-mode {
-            background-color: var(--dark-bg);
-            color: var(--dark-text);
-        }
-
-        /* Notepad Styles */
-        .notepad {
-            width: 95%;
-            max-width: 1200px;
-            height: 90vh;
-            background: #ffffff;
-            border-radius: 15px;
-            box-shadow: 0 8px 20px var(--shadow);
-            display: grid;
-            grid-template-rows: auto 1fr auto;
-            overflow: hidden;
-            transition: transform 0.3s ease, background-color 0.3s ease, box-shadow 0.3s ease;
-        }
-
-        .notepad:hover {
-            transform: scale(1.02);
-        }
-
-        body.dark-mode .notepad {
-            background: var(--dark-bg);
-            box-shadow: 0 8px 20px var(--dark-shadow);
-        }
-
-        /* Header Styles */
-        .header {
-            background: var(--header-bg);
-            color: #000000;
-            padding: 0.5rem 1rem;
-            text-align: center;
-            font-size: 1.2rem;
-            font-weight: bold;
-            border-bottom: 1px solid var(--header-border);
-            transition: background-color 0.3s ease, color 0.3s ease;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        body.dark-mode .header {
-            background: var(--dark-toolbar-bg);
-            color: var(--dark-text);
-            border-bottom: 1px solid var(--dark-input-border);
-        }
-
-        /* Toolbar Styles */
-        .toolbar {
-            background: transparent;
-            padding: 0;
-            display: flex;
-            justify-content: flex-end;
-            align-items: center;
-            gap: 1rem;
-            flex-wrap: wrap;
-            border: none;
-            transition: background-color 0.3s ease, color 0.3s ease;
-        }
-
-        body.dark-mode .header,
-        body.dark-mode .toolbar,
-        body.dark-mode .status-bar,
-        body.dark-mode .footer {
-            background: var(--dark-toolbar-bg);
-            color: var(--dark-text);
-        }
-
-        .toolbar-group {
-            display: flex;
-            gap: 1rem;
-            align-items: center;
-        }
-
-        .toolbar .button {
-            flex: none; /* Ensure buttons are in one line */
-            text-align: center;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: background-color 0.3s ease, transform 0.3s ease;
-        }
-
-        .toolbar .button:hover {
-            transform: translateY(-2px);
-        }
-
-        .toolbar .button + .button {
-            margin-left: 0.5rem;
-        }
-
-        .toolbar .button i {
-            margin-right: 0.5rem;
-        }
-
-        .dark-mode-toggle {
-            cursor: pointer;
-            font-size: 1.2rem;
-            transition: transform 0.3s ease;
-        }
-
-        .dark-mode-toggle:hover {
-            transform: rotate(20deg);
-        }
-
-        /* Search Dialog Styles */
-        .search-dialog {
-            display: none;
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background: #ffffff;
-            box-shadow: 0 4px 10px var(--shadow);
-            border-radius: 10px;
-            padding: 1rem;
-            z-index: 1001;
-            flex-direction: column;
-            gap: 1rem;
-            min-width: 300px;
-            transition: transform 0.3s ease, opacity 0.3s ease;
-        }
-
-        .search-dialog.show {
-            display: flex;
-            opacity: 1;
-        }
-
-        .search-dialog.hide {
-            opacity: 0;
-        }
-
-        .search-dialog .search-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            cursor: default; /* Change cursor to default */
-        }
-
-        .search-dialog .search-header.dragging {
-            cursor: move; /* Change cursor to move when dragging */
-        }
-
-        .search-dialog .close-btn {
-            background: none;
-            border: none;
-            color: #ff3b30;
-            font-size: 1.2rem;
-            cursor: pointer;
-        }
-
-        .search-row {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-            width: 100%;
-        }
-
-        /* Button Styles */
-        .button {
-            background: var(--primary-color);
-            color: #ffffff;
-            padding: 0.5rem 1.5rem;
-            font-size: 0.9rem;
-            font-weight: 500;
-            border: none;
-            border-radius: var(--button-radius);
-            cursor: pointer;
-            transition: all 0.3s ease;
-            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
-        }
-
-        .button:hover {
-            background: var(--primary-hover);
-            transform: translateY(-2px);
-        }
-
-        .button .dropdown-icon {
-            margin-left: 0.5rem;
-            transition: transform 0.3s ease;
-        }
-
-        .button.active .dropdown-icon {
-            transform: rotate(180deg);
-        }
-
-        /* Input Styles */
-        .input {
-            padding: 0.5rem 1rem;
-            border: 1px solid var(--input-border);
-            border-radius: var(--button-radius);
-            font-size: 0.9rem;
-            outline: none;
-            background-color: #ffffff;
-            flex: 1;
-            transition: border-color 0.3s ease, box-shadow 0.3s ease;
-        }
-
-        body.dark-mode .input {
-            background-color: var(--dark-bg);
-            border: 1px solid var(--dark-input-border);
-            color: var(--dark-text);
-        }
-
-        .input:focus {
-            border-color: var(--primary-color);
-            box-shadow: 0 0 3px var(--primary-color);
-        }
-
-        body.dark-mode .input:focus {
-            border-color: var(--primary-color);
-            box-shadow: 0 0 3px var(--primary-color);
-        }
-
-        /* Textarea Styles */
-        .textarea-container {
-            display: grid;
-            grid-template-columns: 1fr;
-            padding: 1rem;
-            overflow: hidden;
-            height: calc(100% - 4rem); /* Adjust height to make it bigger */
-        }
-
-        .textarea {
-            width: 100%;
-            height: 100%;
-            padding: 0; /* Remove padding */
-            border: none;
-            border-radius: 0; /* Adjust border-radius */
-            font-size: 1rem;
-            line-height: 1.5;
-            font-family: var(--font-family);
-            resize: none;
-            outline: none;
-            background: #ffffff;
-            box-shadow: none; /* Remove box-shadow */
-            transition: background-color 0.3s ease, box-shadow 0.3s ease;
-        }
-
-        body.dark-mode .textarea {
-            background: var(--dark-bg);
-            color: var(--dark-text);
-            box-shadow: none; /* Remove box-shadow */
-        }
-
-        /* Status Bar Styles */
-        .status-bar {
-            background: var(--toolbar-bg);
-            padding: 0.75rem 1rem;
-            border-top: 1px solid var(--input-border);
-            display: flex;
-            justify-content: space-between;
-            font-size: 0.875rem;
-            color: #6e6e73;
-            transition: background-color 0.3s ease, color 0.3s ease;
-        }
-
-        .match-info {
-            font-size: 0.9rem;
-            color: #666;
-            padding: 0.3rem 0;
-        }
-
-        /* Footer Styles */
-        .footer {
-            background: var(--toolbar-bg);
-            padding: 0.75rem 1rem;
-            border-top: 1px solid var(--input-border);
-            text-align: center;
-            font-size: 0.875rem;
-            color: #6e6e73;
-            transition: background-color 0.3s ease, color 0.3s ease;
-        }
-
-        /* Media Queries */
-        @media (max-width: 768px) {
-            .toolbar-group {
-                flex-wrap: wrap;
-                justify-content: center;
-            }
-
-            .toolbar .button {
-                flex: none;
-                width: 100%;
-                margin-bottom: 0.5rem;
-            }
-
-            .toolbar .button + .button {
-                margin-left: 0;
-            }
-
-            .search-dialog {
-                width: 95%;
-            }
-        }
-
-        /* Highlight Styles */
-        .highlight {
-            background-color: yellow;
-        }
-
-        body.dark-mode .search-dialog {
-            background: var(--dark-bg);
-            color: var(--dark-text);
-            box-shadow: 0 4px 10px var(--dark-shadow);
-        }
-
-        body.dark-mode .search-dialog .input {
-            background-color: var(--dark-bg);
-            border: 1px solid var(--dark-input-border);
-            color: var(--dark-text);
-        }
-
-        body.dark-mode .search-dialog .close-btn {
-            color: var(--dark-text);
-        }
-
-        .search-dialog.dragging {
-            outline: 2px dashed var(--primary-color);
-            transition: outline 0.3s ease;
-        }
-        .search-dialog.dblclick-active {
-            outline: 2px solid var(--primary-color);
-            transition: outline 0.3s ease;
-        }
-        .no-pointer-events {
-            pointer-events: none;
-        }
-        .button-container {
-            position: relative; /* Ensure submenu is positioned relative to this container */
-        }
-        .submenu {
-            display: none; /* Hide submenu by default */
-            position: absolute; /* Position as absolute */
-            background: var(--toolbar-bg); /* Add background */
-            box-shadow: 0 4px 10px var(--shadow); /* Add box-shadow */
-            border-radius: var(--button-radius); /* Add border-radius */
-            padding: 0.5rem; /* Add padding */
-            z-index: 1000; /* Ensure it appears above other elements */
-            top: 100%; /* Position below the button */
-            left: 50%; /* Center horizontally */
-            transform: translateX(-50%) translateY(-10px); /* Center and start with slight upward translation */
-            opacity: 0; /* Start with opacity 0 */
-            transition: opacity 0.3s ease, transform 0.3s ease; /* Add smooth transition */
-            width: 200px; /* Increase width */
-        }
-        .button.active + .submenu {
-            display: flex; /* Show submenu when button is active */
-            flex-direction: column; /* Ensure vertical layout */
-            opacity: 1; /* Fade in */
-            transform: translateX(-50%) translateY(0); /* Center and slide down */
-        }
-        .submenu .button {
-            display: block; /* Change to block */
-            width: 100%; /* Full width */
-            text-align: left; /* Align text to the left */
-            padding: 0.5rem 1rem; /* Adjust padding */
-            margin: 0; /* Remove margin */
-            background: none; /* Remove background */
-            color: inherit; /* Inherit text color */
-            border: none; /* Remove border */
-            box-shadow: none; /* Remove box-shadow */
-            transition: background-color 0.3s ease, color 0.3s ease; /* Add transition */
-            font-size: 0.9rem; /* Ensure same size as main menu text */
-        }
-        .submenu .button:hover {
-            background: var(--primary-hover); /* Add hover background */
-            color: #ffffff; /* Change text color on hover */
-        }
-        body.dark-mode .submenu {
-            background: var(--dark-toolbar-bg);
-            box-shadow: 0 4px 10px var(--dark-shadow);
-        }
-    </style>
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+    <link rel="apple-touch-icon" href="assets/icon-192.png">
+    <link rel="stylesheet" href="css/styles.css">
+    <script type="module" src="js/app.js"></script>
 </head>
 <body>
-    <div class="notepad">
-        <div class="header">
-            <span>Notepad</span>
-            <div class="toolbar">
-                <div class="toolbar-group">
-                    <div class="button-container">
-                        <div class="button">
-                            <i class="fas fa-text-height"></i> Case
-                            <i class="fas fa-caret-down dropdown-icon"></i>
-                        </div>
-                        <div class="submenu">
-                            <button class="button" onclick="convertToSentenceCase()">
-                                Sentence case
-                            </button>
-                            <button class="button" onclick="convertToLowerCase()">
-                                lower case
-                            </button>
-                            <button class="button" onclick="convertToUpperCase()">
-                                UPPER CASE
-                            </button>
-                            <button class="button" onclick="convertToCapitalizedCase()">
-                                Capitalized Case
-                            </button>
-                        </div>
-                    </div>
-                    <button class="button" onclick="saveFile()">
-                        <i class="fas fa-save"></i> Save
-                    </button>
-                    <button class="button" onclick="clearText()">
-                        <i class="fas fa-trash"></i> Clear
-                    </button>
-                    <button class="button" onclick="toggleSearch()">
-                        <i class="fas fa-search"></i> Search
-                    </button>
-                    <span class="dark-mode-toggle" onclick="toggleDarkMode()">
-                        <i class="fas fa-moon" id="darkModeIcon"></i>
-                    </span>
+    <section class="notepad" aria-label="Notepad application">
+        <header class="header">
+            <div class="header-left">
+                <button
+                    type="button"
+                    id="sidebarToggleBtn"
+                    class="icon-btn"
+                    aria-label="Toggle notes sidebar"
+                    aria-expanded="true"
+                    aria-controls="notesSidebar"
+                    title="Toggle notes sidebar (Ctrl+B)"
+                >
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="3" width="18" height="18" rx="2"/>
+                        <line x1="9" y1="3" x2="9" y2="21"/>
+                    </svg>
+                </button>
+
+                <div class="app-brand" aria-hidden="true">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <line x1="8" y1="13" x2="16" y2="13"/>
+                        <line x1="8" y1="17" x2="13" y2="17"/>
+                    </svg>
                 </div>
+
+                <label for="noteTitleInput" class="sr-only">Active note title</label>
+                <input
+                    type="text"
+                    id="noteTitleInput"
+                    class="note-title-input"
+                    value="Untitled Note"
+                    placeholder="Untitled Note"
+                    maxlength="80"
+                    autocomplete="off"
+                >
+            </div>
+
+            <div class="toolbar" role="toolbar" aria-label="Editor actions">
+                <div class="dropdown">
+                    <button
+                        type="button"
+                        id="caseMenuBtn"
+                        class="btn btn-secondary"
+                        aria-haspopup="true"
+                        aria-expanded="false"
+                        aria-controls="caseMenu"
+                        title="Convert text case"
+                    >
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 7V4h16v3"/>
+                            <path d="M9 20h6"/>
+                            <path d="M12 4v16"/>
+                        </svg>
+                        <span class="btn-label">Case</span>
+                        <svg class="icon dropdown-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="6 9 12 15 18 9"/>
+                        </svg>
+                    </button>
+                    <div id="caseMenu" class="submenu" role="menu" aria-labelledby="caseMenuBtn" hidden>
+                        <button type="button" class="submenu-item" role="menuitem" data-case="sentence">Sentence case</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-case="lower">lower case</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-case="upper">UPPER CASE</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-case="capitalized">Capitalized Case</button>
+                    </div>
+                </div>
+
+                <button type="button" id="saveBtn" class="btn" title="Download note as .txt (Ctrl+S)">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+                        <polyline points="17 21 17 13 7 13 7 21"/>
+                        <polyline points="7 3 7 8 15 8"/>
+                    </svg>
+                    <span class="btn-label">Save</span>
+                </button>
+
+                <button type="button" id="clearBtn" class="btn btn-secondary" title="Clear current note">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="3 6 5 6 21 6"/>
+                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                        <path d="M10 11v6"/>
+                        <path d="M14 11v6"/>
+                        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+                    </svg>
+                    <span class="btn-label">Clear</span>
+                </button>
+
+                <button type="button" id="searchBtn" class="btn btn-secondary" title="Find & Replace (Ctrl+F)">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"/>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                    </svg>
+                    <span class="btn-label">Search</span>
+                </button>
+
+                <button type="button" id="accountBtn" class="btn btn-secondary" title="Sign in & cloud sync">
+                    <span id="syncDot" class="sync-dot" data-state="signed-out" aria-hidden="true"></span>
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                        <circle cx="12" cy="7" r="4"/>
+                    </svg>
+                    <span id="accountBtnLabel" class="btn-label">Sign In</span>
+                </button>
+
+                <button type="button" id="installBtn" class="btn btn-secondary" title="Install Notepad app" hidden>
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    <span class="btn-label">Install</span>
+                </button>
+
+                <button
+                    type="button"
+                    id="darkModeBtn"
+                    class="icon-btn"
+                    aria-label="Toggle dark mode"
+                    aria-pressed="false"
+                    title="Toggle dark mode"
+                >
+                    <svg id="moonIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                    </svg>
+                    <svg id="sunIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                        <circle cx="12" cy="12" r="5"/>
+                        <line x1="12" y1="1" x2="12" y2="3"/>
+                        <line x1="12" y1="21" x2="12" y2="23"/>
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                        <line x1="1" y1="12" x2="3" y2="12"/>
+                        <line x1="21" y1="12" x2="23" y2="12"/>
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <div class="workspace" id="workspace">
+            <aside id="notesSidebar" class="sidebar" aria-label="Notes list">
+                <div class="sidebar-header">
+                    <h2 class="sidebar-title">Notes</h2>
+                    <button type="button" id="newNoteBtn" class="btn btn-sm" title="Create a new note">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="12" y1="5" x2="12" y2="19"/>
+                            <line x1="5" y1="12" x2="19" y2="12"/>
+                        </svg>
+                        <span>New</span>
+                    </button>
+                </div>
+
+                <div class="sidebar-search">
+                    <label for="noteFilterInput" class="sr-only">Filter notes</label>
+                    <input
+                        type="search"
+                        id="noteFilterInput"
+                        class="input"
+                        placeholder="Filter notes..."
+                        autocomplete="off"
+                    >
+                </div>
+
+                <ul id="notesList" class="notes-list"></ul>
+            </aside>
+
+            <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+
+            <main class="editor-stage">
+                <label for="editor" class="sr-only">Note content</label>
+                <div id="editorBackdrop" class="editor-backdrop" aria-hidden="true"></div>
+                <textarea id="editor" class="textarea" placeholder="Start typing..." spellcheck="true"></textarea>
+            </main>
+        </div>
+
+        <footer class="status-bar">
+            <div class="status-metrics" aria-live="polite">
+                <span id="wordCount">Words: 0</span>
+                <span id="charCount">Characters: 0</span>
+                <span id="lineCount">Lines: 1</span>
+                <span id="cursorPos">Ln 1, Col 1</span>
+            </div>
+            <div class="status-right">
+                <span id="syncStatusText" class="status-saved" aria-live="polite">Local only</span>
+                <span class="status-sep" aria-hidden="true">&bull;</span>
+                <span id="saveStatus" class="status-saved" aria-live="polite">Ready</span>
+            </div>
+        </footer>
+    </section>
+
+    <div
+        id="searchDialog"
+        class="search-dialog"
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="searchDialogTitle"
+        hidden
+    >
+        <div id="searchHeader" class="search-header">
+            <h2 id="searchDialogTitle" class="search-title">Search &amp; Replace</h2>
+            <button type="button" id="closeSearchBtn" class="close-btn" aria-label="Close search dialog">&times;</button>
+        </div>
+
+        <div class="search-field">
+            <label for="searchInput">Find</label>
+            <input type="text" id="searchInput" class="input" placeholder="Search text" autocomplete="off">
+        </div>
+
+        <div class="search-field">
+            <label for="replaceInput">Replace</label>
+            <input type="text" id="replaceInput" class="input" placeholder="Replace with" autocomplete="off">
+        </div>
+
+        <div class="search-options">
+            <div class="checkbox-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="matchCase">
+                    <span>Match case</span>
+                </label>
+                <label class="checkbox-label">
+                    <input type="checkbox" id="wholeWord">
+                    <span>Whole word</span>
+                </label>
+            </div>
+            <span id="matchInfo" class="match-info" aria-live="polite">No results</span>
+        </div>
+
+        <div class="search-actions">
+            <button type="button" id="prevMatchBtn" class="btn btn-secondary btn-sm" title="Previous match (Shift+Enter)">Prev</button>
+            <button type="button" id="nextMatchBtn" class="btn btn-secondary btn-sm" title="Next match (Enter)">Next</button>
+            <button type="button" id="replaceBtn" class="btn btn-sm">Replace</button>
+            <button type="button" id="replaceAllBtn" class="btn btn-sm">All</button>
+        </div>
+    </div>
+
+    <div id="accountBackdrop" class="modal-backdrop" hidden></div>
+    <div
+        id="accountDialog"
+        class="modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="accountDialogTitle"
+        hidden
+    >
+        <div class="modal-header">
+            <h2 id="accountDialogTitle" class="search-title">Account &amp; Cloud Sync</h2>
+            <button type="button" id="closeAccountBtn" class="close-btn" aria-label="Close account dialog">&times;</button>
+        </div>
+
+        <div id="authSignedOutView" class="auth-section">
+            <p class="modal-help">
+                Sign in to sync your private notes across all your devices.
+            </p>
+
+            <div class="oauth-buttons">
+                <button type="button" id="googleLoginBtn" class="btn btn-secondary oauth-btn">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                        <path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.23 1.18-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.22 7.21 24 12 24Z"/>
+                        <path fill="#FBBC05" d="M5.02 14.03c-.25-.74-.39-1.54-.39-2.36 0-.82.14-1.62.39-2.36V6.17H1.01A11.98 11.98 0 0 0 0 11.67c0 1.94.46 3.77 1.01 5.5l4.01-3.14Z"/>
+                        <path fill="#EA4335" d="M12 4.75c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.78 1.01 6.83l4.01 3.14c.98-2.95 3.73-5.22 6.98-5.22Z"/>
+                    </svg>
+                    <span>Continue with Google</span>
+                </button>
+
+                <button type="button" id="githubLoginBtn" class="btn btn-secondary oauth-btn">
+                    <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+                    </svg>
+                    <span>Continue with GitHub</span>
+                </button>
+            </div>
+
+            <div class="auth-divider"><span>or use email</span></div>
+
+            <form id="emailAuthForm" class="modal-form">
+                <div class="form-field">
+                    <label for="authEmailInput">Email</label>
+                    <input type="email" id="authEmailInput" class="input" placeholder="you@example.com" autocomplete="email" required>
+                </div>
+                <div class="form-field">
+                    <label for="authPasswordInput">Password</label>
+                    <input type="password" id="authPasswordInput" class="input" placeholder="Password (min 8 chars)" autocomplete="current-password" required>
+                </div>
+                <div class="modal-actions">
+                    <button type="submit" id="emailSignInBtn" class="btn">Sign In</button>
+                    <button type="button" id="emailSignUpBtn" class="btn btn-secondary">Create Account</button>
+                    <button type="button" id="forgotPasswordBtn" class="text-link-btn">Forgot password?</button>
+                </div>
+            </form>
+        </div>
+
+        <div id="authResetView" class="auth-section" hidden>
+            <p class="modal-help">
+                Enter your account email to receive a 6-digit password reset code, then set a new password.
+            </p>
+
+            <form id="resetRequestForm" class="modal-form">
+                <div class="form-field">
+                    <label for="resetEmailInput">Email</label>
+                    <input type="email" id="resetEmailInput" class="input" placeholder="you@example.com" autocomplete="email" required>
+                </div>
+                <div class="modal-actions">
+                    <button type="submit" id="sendResetCodeBtn" class="btn btn-secondary">Send Reset Code</button>
+                </div>
+            </form>
+
+            <form id="resetConfirmForm" class="modal-form">
+                <div class="form-field">
+                    <label for="resetOtpInput">6-Digit Reset Code</label>
+                    <input type="text" id="resetOtpInput" class="input" placeholder="123456" inputmode="numeric" autocomplete="one-time-code" required>
+                </div>
+                <div class="form-field">
+                    <label for="resetNewPasswordInput">New Password</label>
+                    <input type="password" id="resetNewPasswordInput" class="input" placeholder="New password (min 8 chars)" minlength="8" autocomplete="new-password" required>
+                </div>
+                <div class="modal-actions">
+                    <button type="submit" id="confirmResetPasswordBtn" class="btn">Reset Password</button>
+                    <button type="button" id="backToSignInBtn" class="btn btn-secondary">Back to Sign In</button>
+                </div>
+            </form>
+        </div>
+
+        <div id="authSignedInView" class="auth-section" hidden>
+            <div class="user-card">
+                <div id="userAvatarBadge" class="user-avatar" aria-hidden="true">U</div>
+                <div class="user-meta">
+                    <strong id="accountUserName">Signed-in User</strong>
+                    <span id="accountUserEmail">user@example.com</span>
+                </div>
+                <button type="button" id="editProfileBtn" class="btn btn-secondary btn-sm user-edit-btn">Edit Profile</button>
+            </div>
+
+            <label class="checkbox-label">
+                <input type="checkbox" id="autoSyncCheckbox" checked>
+                <span>Auto-sync changes across devices</span>
+            </label>
+
+            <div class="modal-actions">
+                <button type="button" id="syncNowBtn" class="btn">Sync Now</button>
+                <button type="button" id="signOutBtn" class="btn btn-secondary">Sign Out</button>
+                <button type="button" id="deleteAccountBtn" class="btn btn-danger-outline">Delete Account</button>
             </div>
         </div>
-        
-        <div class="textarea-container">
-            <textarea id="editor" class="textarea" placeholder="Start typing..."></textarea>
+
+        <div id="authEditProfileView" class="auth-section" hidden>
+            <div class="avatar-upload-row">
+                <div id="profileAvatarPreview" class="user-avatar avatar-preview-lg" aria-hidden="true">U</div>
+                <div class="avatar-upload-actions">
+                    <button type="button" id="uploadAvatarBtn" class="btn btn-secondary btn-sm">Upload Image</button>
+                    <button type="button" id="removeAvatarBtn" class="btn btn-secondary btn-sm">Remove</button>
+                    <input
+                        type="file"
+                        id="profileImageFileInput"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        hidden
+                    >
+                </div>
+            </div>
+
+            <div class="preset-avatars-section">
+                <span class="preset-avatars-label">Choose an Avatar</span>
+                <div id="presetAvatarsGrid" class="preset-avatars-grid" role="group" aria-label="Preset avatars">
+                    <button type="button" class="preset-avatar-btn" data-avatar="/assets/avatars/avatar-1.svg" aria-label="Classic blue avatar">
+                        <img src="/assets/avatars/avatar-1.svg" alt="">
+                    </button>
+                    <button type="button" class="preset-avatar-btn" data-avatar="/assets/avatars/avatar-2.svg" aria-label="Cat avatar">
+                        <img src="/assets/avatars/avatar-2.svg" alt="">
+                    </button>
+                    <button type="button" class="preset-avatar-btn" data-avatar="/assets/avatars/avatar-3.svg" aria-label="Fox avatar">
+                        <img src="/assets/avatars/avatar-3.svg" alt="">
+                    </button>
+                    <button type="button" class="preset-avatar-btn" data-avatar="/assets/avatars/avatar-4.svg" aria-label="Robot avatar">
+                        <img src="/assets/avatars/avatar-4.svg" alt="">
+                    </button>
+                    <button type="button" class="preset-avatar-btn" data-avatar="/assets/avatars/avatar-5.svg" aria-label="Panda avatar">
+                        <img src="/assets/avatars/avatar-5.svg" alt="">
+                    </button>
+                    <button type="button" class="preset-avatar-btn" data-avatar="/assets/avatars/avatar-6.svg" aria-label="Owl avatar">
+                        <img src="/assets/avatars/avatar-6.svg" alt="">
+                    </button>
+                    <button type="button" class="preset-avatar-btn" data-avatar="/assets/avatars/avatar-7.svg" aria-label="Mountain avatar">
+                        <img src="/assets/avatars/avatar-7.svg" alt="">
+                    </button>
+                    <button type="button" class="preset-avatar-btn" data-avatar="/assets/avatars/avatar-8.svg" aria-label="Sparkle avatar">
+                        <img src="/assets/avatars/avatar-8.svg" alt="">
+                    </button>
+                </div>
+            </div>
+
+            <form id="editProfileForm" class="modal-form">
+                <div class="form-field">
+                    <label for="profileNameInput">Display Name</label>
+                    <input type="text" id="profileNameInput" class="input" placeholder="Your name" maxlength="60" required>
+                </div>
+                <div class="form-field">
+                    <label for="profileImageInput">Avatar Image URL (optional)</label>
+                    <input type="text" id="profileImageInput" class="input" placeholder="Uploaded automatically or paste https://...">
+                </div>
+                <div class="modal-actions">
+                    <button type="submit" id="saveProfileBtn" class="btn">Save Profile</button>
+                    <button type="button" id="backFromProfileBtn" class="btn btn-secondary">Back</button>
+                </div>
+            </form>
+
+            <details class="config-details">
+                <summary class="config-summary">Change Password</summary>
+                <form id="changePasswordForm" class="modal-form config-form">
+                    <div class="form-field">
+                        <label for="currentPasswordInput">Current Password</label>
+                        <input type="password" id="currentPasswordInput" class="input" autocomplete="current-password" required>
+                    </div>
+                    <div class="form-field">
+                        <label for="newPasswordInput">New Password</label>
+                        <input type="password" id="newPasswordInput" class="input" placeholder="Min 8 characters" minlength="8" autocomplete="new-password" required>
+                    </div>
+                    <div class="modal-actions">
+                        <button type="submit" id="changePasswordBtn" class="btn btn-sm">Update Password</button>
+                    </div>
+                </form>
+            </details>
         </div>
-        
-        <div class="status-bar">
-            <span id="wordCount">Words: 0</span>
-            <span id="charCount">Characters: 0</span>
+
+        <div id="accountStatusBanner" class="sync-banner" data-state="signed-out" aria-live="polite">
+            Not signed in. Notes are saved locally on this device.
+        </div>
+
+        <div class="modal-divider"></div>
+
+        <div class="backup-row">
+            <span class="backup-label">Manual Backup</span>
+            <div class="backup-actions">
+                <button type="button" id="exportBackupBtn" class="btn btn-secondary btn-sm">Export .json</button>
+                <button type="button" id="importBackupBtn" class="btn btn-secondary btn-sm">Import .json</button>
+                <input type="file" id="importBackupInput" accept=".json,application/json" hidden>
+            </div>
         </div>
     </div>
-
-    <div id="searchDialog" class="search-dialog">
-        <div class="search-header">
-            <h4>Search & Replace</h4>
-            <button class="close-btn" onclick="toggleSearch()">&times;</button>
-        </div>
-        <div class="search-row">
-            <label>Find:</label>
-            <input type="text" id="searchInput" class="input" placeholder="Search text">
-        </div>
-        <div class="search-row">
-            <label>Replace:</label>
-            <input type="text" id="replaceInput" class="input" placeholder="Replace with">
-        </div>
-        <div class="search-row">
-            <label>
-                <input type="checkbox" id="matchCase"> Match case
-            </label>
-        </div>
-        <div class="search-row">
-            <button class="button" onclick="findPrevious()">
-                <i class="fas fa-chevron-left"></i> Previous
-            </button>
-            <button class="button" onclick="findNext()">
-                <i class="fas fa-chevron-right"></i> Next
-            </button>
-            <button class="button" onclick="replace()">Replace</button>
-            <button class="button" onclick="replaceAll()">Replace All</button>
-        </div>
-        <div id="matchInfo" class="match-info">No results</div>
-    </div>
-
-    <script>
-        const editor = document.getElementById('editor');
-        const searchDialog = document.getElementById('searchDialog');
-        const searchInput = document.getElementById('searchInput');
-        const replaceInput = document.getElementById('replaceInput');
-        const matchCase = document.getElementById('matchCase');
-        const matchInfo = document.getElementById('matchInfo');
-        const wordCount = document.getElementById('wordCount');
-        const charCount = document.getElementById('charCount');
-
-        let lastSearchTerm = '';
-        let searchResults = [];
-        let currentMatchIndex = -1;
-        let isDragging = false;
-        let dragStartX, dragStartY;
-        let holdTimeout;
-
-        // Event Listeners
-        editor.addEventListener('input', updateCounts);
-        searchInput.addEventListener('input', resetSearch);
-        matchCase.addEventListener('change', resetSearch);
-        document.addEventListener('keydown', handleShortcuts);
-
-        searchDialog.querySelector('.search-header').addEventListener('mousedown', (e) => {
-            holdTimeout = setTimeout(() => {
-                isDragging = true;
-                dragStartX = e.clientX - searchDialog.offsetLeft;
-                dragStartY = e.clientY - searchDialog.offsetTop;
-                searchDialog.querySelector('.search-header').classList.add('dragging'); // Add dragging class
-            }, 500); // 500ms hold time
-        });
-
-        searchDialog.querySelector('.search-header').addEventListener('dblclick', (e) => {
-            clearTimeout(holdTimeout); // Clear the hold timeout
-            isDragging = true;
-            dragStartX = e.clientX - searchDialog.offsetLeft;
-            dragStartY = e.clientY - searchDialog.offsetTop;
-            searchDialog.querySelector('.search-header').classList.add('dragging'); // Add dragging class
-            searchDialog.classList.add('dblclick-active'); // Add outline class
-            document.body.classList.add('no-pointer-events');
-        });
-
-        document.addEventListener('mouseup', () => {
-            clearTimeout(holdTimeout);
-            isDragging = false;
-            searchDialog.querySelector('.search-header').classList.remove('dragging'); // Remove dragging class
-            searchDialog.classList.remove('dblclick-active'); // Remove outline class
-            document.body.classList.remove('no-pointer-events');
-        });
-
-        document.addEventListener('mousemove', (e) => {
-            if (isDragging) {
-                searchDialog.style.left = `${e.clientX - dragStartX}px`;
-                searchDialog.style.top = `${e.clientY - dragStartY}px`;
-                searchDialog.style.transform = 'none';
-            }
-        });
-
-        document.addEventListener('click', (e) => {
-            if (!searchDialog.contains(e.target) && !e.target.closest('.button') && searchDialog.classList.contains('show')) {
-                // Comment out the line that closes the search dialog when clicking outside
-                // toggleSearch();
-            }
-        });
-
-        document.addEventListener('click', (e) => {
-            const caseButton = document.querySelector('.button-container .button');
-            if (caseButton.contains(e.target)) {
-                caseButton.classList.toggle('active');
-            } else {
-                caseButton.classList.remove('active');
-            }
-        });
-
-        function handleShortcuts(e) {
-            if (e.ctrlKey && e.key === 'f') {
-                e.preventDefault();
-                toggleSearch();
-            }
-        }
-
-        function toggleSearch() {
-            const isHidden = searchDialog.classList.contains('hide') || !searchDialog.classList.contains('show');
-            searchDialog.classList.toggle('show', isHidden);
-            searchDialog.classList.toggle('hide', !isHidden);
-            if (isHidden) {
-                searchInput.focus();
-                const selectedText = editor.value.substring(editor.selectionStart, editor.selectionEnd);
-                if (selectedText) {
-                    searchInput.value = selectedText;
-                    resetSearch();
-                }
-            } else {
-                searchInput.value = '';
-                replaceInput.value = '';
-                resetSearch();
-            }
-        }
-
-        function resetSearch() {
-            lastSearchTerm = searchInput.value;
-            searchResults = findAllMatches();
-            currentMatchIndex = -1;
-            updateMatchInfo();
-            highlightAllMatches();
-        }
-
-        function findAllMatches() {
-            const text = editor.value;
-            const searchTerm = searchInput.value;
-            if (!searchTerm) return [];
-
-            const flags = matchCase.checked ? 'g' : 'gi';
-            const regex = new RegExp(searchTerm, flags);
-            const matches = [];
-            let match;
-
-            while ((match = regex.exec(text)) !== null) {
-                matches.push({
-                    start: match.index,
-                    end: match.index + match[0].length,
-                    text: match[0]
-                });
-            }
-
-            return matches;
-        }
-
-        function findNext() {
-            if (!searchInput.value) return;
-            
-            if (searchInput.value !== lastSearchTerm || searchResults.length === 0) {
-                resetSearch();
-            }
-            
-            if (searchResults.length === 0) return;
-
-            const cursorPosition = editor.selectionEnd;
-            let nextMatch = searchResults.find(match => match.start > cursorPosition);
-
-            if (!nextMatch && searchResults.length > 0) {
-                nextMatch = searchResults[0]; // Wrap to beginning
-            }
-
-            if (nextMatch) {
-                highlightMatch(nextMatch);
-                currentMatchIndex = searchResults.indexOf(nextMatch);
-                updateMatchInfo();
-            }
-        }
-
-        function findPrevious() {
-            if (!searchInput.value) return;
-            
-            if (searchInput.value !== lastSearchTerm || searchResults.length === 0) {
-                resetSearch();
-            }
-            
-            if (searchResults.length === 0) return;
-
-            const cursorPosition = editor.selectionStart;
-            let prevMatch;
-            
-            for (let i = searchResults.length - 1; i >= 0; i--) {
-                if (searchResults[i].start < cursorPosition) {
-                    prevMatch = searchResults[i];
-                    break;
-                }
-            }
-
-            if (!prevMatch && searchResults.length > 0) {
-                prevMatch = searchResults[searchResults.length - 1]; // Wrap to end
-            }
-
-            if (prevMatch) {
-                highlightMatch(prevMatch);
-                currentMatchIndex = searchResults.indexOf(prevMatch);
-                updateMatchInfo();
-            }
-        }
-
-        function highlightMatch(match) {
-            editor.focus();
-            editor.setSelectionRange(match.start, match.end);
-            
-            // Scroll match into view
-            const textBefore = editor.value.substring(0, match.start);
-            const linesBefore = textBefore.split('\n').length;
-            const lineHeight = parseInt(getComputedStyle(editor).lineHeight);
-            editor.scrollTop = (linesBefore - 2) * lineHeight;
-        }
-
-        function highlightAllMatches() {
-            const text = editor.value;
-            const searchTerm = searchInput.value;
-            if (!searchTerm) return;
-
-            const flags = matchCase.checked ? 'g' : 'gi';
-            const regex = new RegExp(searchTerm, flags);
-            const matches = [];
-            let match;
-
-            while ((match = regex.exec(text)) !== null) {
-                matches.push({
-                    start: match.index,
-                    end: match.index + match[0].length,
-                    text: match[0]
-                });
-            }
-
-            const highlightedText = text.split('').map((char, index) => {
-                const isMatch = matches.some(match => index >= match.start && index < match.end);
-                return isMatch ? `<mark class="highlight">${char}</mark>` : char;
-            }).join('');
-
-            const highlightedContainer = document.createElement('div');
-            highlightedContainer.innerHTML = highlightedText;
-            editor.parentNode.replaceChild(highlightedContainer, editor);
-            highlightedContainer.appendChild(editor);
-        }
-
-        function replace() {
-            const searchTerm = searchInput.value;
-            const replaceText = replaceInput.value;
-            if (!searchTerm) return;
-
-            const cursorPosition = editor.selectionStart;
-            const currentSelection = editor.value.substring(editor.selectionStart, editor.selectionEnd);
-            const matchesCurrent = matchCase.checked ? 
-                currentSelection === searchTerm :
-                currentSelection.toLowerCase() === searchTerm.toLowerCase();
-
-            if (matchesCurrent) {
-                const beforeText = editor.value.substring(0, editor.selectionStart);
-                const afterText = editor.value.substring(editor.selectionEnd);
-                editor.value = beforeText + replaceText + afterText;
-                
-                // Maintain cursor position after replacement
-                const newPosition = editor.selectionStart + replaceText.length;
-                editor.setSelectionRange(newPosition, newPosition);
-                
-                updateCounts();
-                resetSearch();
-                findNext();
-            } else {
-                findNext();
-            }
-        }
-
-        function replaceAll() {
-            const searchTerm = searchInput.value;
-            const replaceText = replaceInput.value;
-            if (!searchTerm) return;
-
-            const flags = matchCase.checked ? 'g' : 'gi';
-            const regex = new RegExp(searchTerm, flags);
-            editor.value = editor.value.replace(regex, replaceText);
-            
-            updateCounts();
-            resetSearch();
-        }
-
-        function updateMatchInfo() {
-            if (searchResults.length > 0) {
-                const current = currentMatchIndex >= 0 ? currentMatchIndex + 1 : 0;
-                matchInfo.textContent = `${current} of ${searchResults.length} matches`;
-            } else {
-                matchInfo.textContent = searchInput.value ? 'No matches' : 'No results';
-            }
-        }
-
-        function updateCounts() {
-            const text = editor.value;
-            const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-            wordCount.textContent = `Words: ${words}`;
-            charCount.textContent = `Characters: ${text.length}`;
-        }
-
-        function saveFile() {
-            const filename = prompt('Enter filename:', 'document.txt');
-            if (filename) {
-                const blob = new Blob([editor.value], { type: 'text/plain' });
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = filename;
-                link.click();
-                URL.revokeObjectURL(url);
-            }
-        }
-
-        function clearText() {
-            if (confirm('Clear all text?')) {
-                editor.value = '';
-                updateCounts();
-            }
-        }
-
-        function toggleDarkMode() {
-            document.body.classList.toggle('dark-mode');
-            const icon = document.getElementById('darkModeIcon');
-            if (document.body.classList.contains('dark-mode')) {
-                icon.classList.remove('fa-moon');
-                icon.classList.add('fa-sun');
-            } else {
-                icon.classList.remove('fa-sun');
-                icon.classList.add('fa-moon');
-            }
-        }
-
-        function convertToSentenceCase() {
-            const text = editor.value.toLowerCase();
-            editor.value = text.replace(/(^\s*\w|[.!?]\s*\w)/g, c => c.toUpperCase());
-            updateCounts();
-        }
-
-        function convertToLowerCase() {
-            editor.value = editor.value.toLowerCase();
-            updateCounts();
-        }
-
-        function convertToUpperCase() {
-            editor.value = editor.value.toUpperCase();
-            updateCounts();
-        }
-
-        function convertToCapitalizedCase() {
-            editor.value = editor.value.replace(/\b\w/g, c => c.toUpperCase());
-            updateCounts();
-        }
-    </script>
 </body>
 </html>
