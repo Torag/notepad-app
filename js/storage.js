@@ -1,6 +1,10 @@
 export const STORAGE_KEYS = Object.freeze({
     LEGACY_CONTENT: 'notepad.content.v1',
     NOTES: 'notepad.notes.v1',
+    TAGS: 'notepad.tags.v1',
+    TODOS: 'notepad.todos.v1',
+    PREFS: 'notepad.prefs.v1',
+    TEMPLATES: 'notepad.templates.v1',
     THEME: 'notepad.theme.v1',
     SIDEBAR: 'notepad.sidebar.v1',
     NEON_CONFIG: 'notepad.neonConfig.v1',
@@ -82,11 +86,11 @@ export function storageSetJSON(key, value) {
 
 /**
  * Resolve the initial theme from storage or OS preference.
- * @returns {'light'|'dark'}
+ * @returns {'light'|'dark'|'cmd'}
  */
 export function resolveInitialTheme() {
     const saved = storageGet(STORAGE_KEYS.THEME);
-    if (saved === 'dark' || saved === 'light') {
+    if (saved === 'dark' || saved === 'light' || saved === 'cmd') {
         return saved;
     }
     const prefersDark =

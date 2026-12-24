@@ -5,10 +5,15 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import {
     deleteUserAccount,
     deleteUserAvatar,
+    getSharedNote,
     getUserAvatar,
     getUserNotes,
+    getUserTodos,
     saveUserAvatar,
+    shareUserNote,
     syncUserNotes,
+    syncUserTodos,
+    unshareUserNote,
 } from './db.mjs';
 
 const ALLOWED_AVATAR_TYPES = new Set([
@@ -40,6 +45,59 @@ function sendJson(res, status, data) {
     res.end(body);
 }
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function renderSharedHtmlPage(note) {
+    const titleEsc = escapeHtml(note.title || 'Shared Note');
+    const contentJson = JSON.stringify(note.content || '').replace(/</g, '\\u003c');
+    const updatedStr = escapeHtml(new Date(note.updatedAt).toLocaleString());
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${titleEsc} — Shared Note</title>
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f3f4f6; color: #18181b; padding: 24px 16px; }
+  @media (prefers-color-scheme: dark) { body { background: #111113; color: #f4f4f5; } .card { background: #1c1c1f !important; border-color: #323238 !important; } .meta { color: #a1a1aa !important; } code, pre { background: #242428 !important; } }
+  .card { max-width: 760px; margin: 0 auto; background: #ffffff; border: 1px solid #e4e4e7; border-radius: 14px; padding: 24px; box-shadow: 0 10px 28px rgba(0,0,0,0.08); }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid rgba(127,127,127,0.2); padding-bottom: 12px; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 1.35rem; }
+  .meta { font-size: 0.8rem; color: #71717a; }
+  .body { line-height: 1.65; white-space: pre-wrap; overflow-wrap: break-word; }
+  .actions { margin-top: 20px; padding-top: 12px; border-top: 1px solid rgba(127,127,127,0.2); display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; }
+  a { color: #0066cc; text-decoration: none; font-weight: 500; }
+</style>
+</head>
+<body>
+  <article class="card">
+    <div class="top">
+      <h1>${titleEsc}</h1>
+      <span class="meta">Updated ${updatedStr}</span>
+    </div>
+    <div id="sharedBody" class="body"></div>
+    <div class="actions">
+      <span class="meta">Read-only shared note</span>
+      <a href="/">Open Notepad App</a>
+    </div>
+  </article>
+  <script>
+    document.getElementById('sharedBody').textContent = ${contentJson};
+  </script>
+</body>
+</html>`;
+}
+
 async function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
     const chunks = [];
     let total = 0;
@@ -54,14 +112,124 @@ async function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
     return raw ? JSON.parse(raw) : {};
 }
 
+function localAiFallback(mode, text) {
+    const cleaned = (text || '').trim();
+    if (!cleaned) {
+        return { result: '', todos: [], engine: 'local' };
+    }
+
+    if (mode === 'extract-tasks') {
+        const lines = cleaned
+            .split(/\r?\n/)
+            .map((l) => l.replace(/^\s*(?:[-*]|\d+\.|\[[ xX]?\])\s*/, '').trim())
+            .filter((l) => l.length >= 3 && l.length <= 200);
+        const candidates = lines.slice(0, 8);
+        return {
+            todos: candidates,
+            result: candidates.map((c) => `- ${c}`).join('\n'),
+            engine: 'local',
+        };
+    }
+
+    if (mode === 'whatsapp') {
+        const lines = cleaned.split(/\r?\n/);
+        const formatted = lines
+            .map((l, idx) => {
+                const t = l.trim();
+                if (!t) return '';
+                if (idx === 0 && t.length < 80 && !/[.!?]$/.test(t) && !/^[*_~`>-]/.test(t)) {
+                    return `*${t}*`;
+                }
+                return t;
+            })
+            .join('\n');
+        return { result: formatted, todos: [], engine: 'local' };
+    }
+
+    // summarize
+    const sentences = cleaned
+        .replace(/\s+/g, ' ')
+        .split(/(?<=[.!?])\s+/)
+        .filter(Boolean);
+    const summaryLines = sentences.slice(0, 3);
+    return {
+        result: summaryLines.map((s) => `- ${s}`).join('\n'),
+        todos: [],
+        engine: 'local',
+    };
+}
+
+async function runAiAssist(mode, text) {
+    const baseUrl = (process.env.NEON_AI_GATEWAY_BASE_URL || '').replace(/\/+$/, '');
+    const apiKey = process.env.NEON_AI_GATEWAY_TOKEN || '';
+
+    if (!baseUrl || !apiKey) {
+        return localAiFallback(mode, text);
+    }
+
+    try {
+        const modelsRes = await fetch(`${baseUrl}/v1/models`, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
+        if (!modelsRes.ok) {
+            return localAiFallback(mode, text);
+        }
+        const modelsJson = await modelsRes.json();
+        const enabledModel = Array.isArray(modelsJson?.data)
+            ? modelsJson.data.find((m) => m.enabled !== false)
+            : null;
+        if (!enabledModel?.id) {
+            return localAiFallback(mode, text);
+        }
+
+        const prompts = {
+            summarize: 'Summarize the following note into 3-5 concise bullet points using "- " bullets:',
+            whatsapp: 'Rewrite and polish the following text as a clean WhatsApp message using *bold*, _italic_, and "- " bullets where helpful. Return only the formatted message:',
+            'extract-tasks': 'Extract concrete action items from this note as a JSON array of short task strings, e.g. ["Task 1", "Task 2"]. Return ONLY valid JSON:',
+        };
+
+        const chatRes = await fetch(`${baseUrl}/v1/chat/completions`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+                model: enabledModel.id,
+                messages: [
+                    { role: 'system', content: prompts[mode] || prompts.summarize },
+                    { role: 'user', content: text.slice(0, 12000) },
+                ],
+                temperature: 0.3,
+            }),
+        });
+
+        if (!chatRes.ok) {
+            return localAiFallback(mode, text);
+        }
+        const chatJson = await chatRes.json();
+        const content = chatJson?.choices?.[0]?.message?.content?.trim() || '';
+        if (!content) return localAiFallback(mode, text);
+
+        if (mode === 'extract-tasks') {
+            try {
+                const parsed = JSON.parse(content.replace(/^```json?\s*|\s*```$/g, ''));
+                if (Array.isArray(parsed)) {
+                    const todos = parsed.map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
+                    return { todos, result: todos.map((t) => `- ${t}`).join('\n'), engine: 'neon-ai-gateway' };
+                }
+            } catch {
+                // Fall through to line parsing
+            }
+        }
+        return { result: content, todos: [], engine: 'neon-ai-gateway' };
+    } catch {
+        return localAiFallback(mode, text);
+    }
+}
+
 /**
  * Create the Node.js HTTP server wiring Postgres, Neon Auth JWT verification, and static assets.
- * @param {object} options
- * @param {import('pg').Pool} options.pool
- * @param {string} options.authBaseUrl
- * @param {string} options.jwksUrl
- * @param {string} options.staticDir
- * @param {(token: string) => Promise<{ sub: string }>} [options.verifyToken]
  */
 export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyToken }) {
     const resolvedStaticDir = path.resolve(staticDir);
@@ -160,8 +328,113 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
                     sendJson(res, 400, { error: 'Expected { notes: [] }' });
                     return;
                 }
-                const notes = await syncUserNotes(pool, userId, body.notes);
-                sendJson(res, 200, { notes });
+                const { notes, purgedIds } = await syncUserNotes(pool, userId, body.notes);
+                sendJson(res, 200, { notes, purgedIds });
+                return;
+            }
+
+            if (pathname === '/api/notes/share' && method === 'POST') {
+                const userId = await authenticate(req);
+                if (!userId) {
+                    sendJson(res, 401, { error: 'Unauthorized' });
+                    return;
+                }
+                let body;
+                try {
+                    body = await readJsonBody(req);
+                } catch (err) {
+                    sendJson(res, 400, { error: err.message || 'Invalid JSON body' });
+                    return;
+                }
+                if (!body || typeof body.noteId !== 'string' || !body.noteId.trim()) {
+                    sendJson(res, 400, { error: 'Expected { noteId, title, content }' });
+                    return;
+                }
+                const shared = await shareUserNote(pool, userId, {
+                    noteId: body.noteId.slice(0, 128),
+                    title: typeof body.title === 'string' ? body.title.slice(0, 200) : 'Untitled Note',
+                    content: typeof body.content === 'string' ? body.content : '',
+                });
+                sendJson(res, 200, {
+                    ...shared,
+                    shareUrl: `/share/${encodeURIComponent(shared.shareId)}`,
+                });
+                return;
+            }
+
+            if (pathname.startsWith('/api/notes/share/') && method === 'DELETE') {
+                const userId = await authenticate(req);
+                if (!userId) {
+                    sendJson(res, 401, { error: 'Unauthorized' });
+                    return;
+                }
+                const noteId = decodeURIComponent(pathname.slice('/api/notes/share/'.length));
+                const revoked = await unshareUserNote(pool, userId, noteId);
+                sendJson(res, 200, { revoked });
+                return;
+            }
+
+            if (pathname.startsWith('/share/') && method === 'GET') {
+                const shareId = decodeURIComponent(pathname.slice('/share/'.length));
+                const shared = shareId ? await getSharedNote(pool, shareId) : null;
+                if (!shared) {
+                    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+                    res.end('Shared note not found or link was revoked.');
+                    return;
+                }
+                res.writeHead(200, {
+                    'Content-Type': 'text/html; charset=utf-8',
+                    'Cache-Control': 'no-store',
+                });
+                res.end(renderSharedHtmlPage(shared));
+                return;
+            }
+
+            if (pathname === '/api/ai/assist' && method === 'POST') {
+                let body;
+                try {
+                    body = await readJsonBody(req);
+                } catch (err) {
+                    sendJson(res, 400, { error: err.message || 'Invalid JSON body' });
+                    return;
+                }
+                const mode = typeof body?.mode === 'string' ? body.mode : 'summarize';
+                const text = typeof body?.text === 'string' ? body.text : '';
+                const output = await runAiAssist(mode, text);
+                sendJson(res, 200, output);
+                return;
+            }
+
+            if (pathname === '/api/todos' && method === 'GET') {
+                const userId = await authenticate(req);
+                if (!userId) {
+                    sendJson(res, 401, { error: 'Unauthorized' });
+                    return;
+                }
+                const todos = await getUserTodos(pool, userId);
+                sendJson(res, 200, { todos });
+                return;
+            }
+
+            if (pathname === '/api/todos/sync' && method === 'POST') {
+                const userId = await authenticate(req);
+                if (!userId) {
+                    sendJson(res, 401, { error: 'Unauthorized' });
+                    return;
+                }
+                let body;
+                try {
+                    body = await readJsonBody(req);
+                } catch (err) {
+                    sendJson(res, 400, { error: err.message || 'Invalid JSON body' });
+                    return;
+                }
+                if (!body || !Array.isArray(body.todos)) {
+                    sendJson(res, 400, { error: 'Expected { todos: [] }' });
+                    return;
+                }
+                const todos = await syncUserTodos(pool, userId, body.todos);
+                sendJson(res, 200, { todos });
                 return;
             }
 

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="A lightweight, offline-capable multi-note web app with cloud sync, dark mode, case conversion, and search & replace.">
+    <meta name="description" content="A lightweight, offline-capable multi-note web app with cloud sync, WhatsApp formatting, reminders, and search & replace.">
     <meta name="theme-color" content="#0066cc" id="themeColorMeta">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -52,37 +52,14 @@
                     maxlength="80"
                     autocomplete="off"
                 >
+
+                <label for="noteTagSelect" class="sr-only">Note tag</label>
+                <select id="noteTagSelect" class="tag-select" title="Assign note tag">
+                    <option value="">No tag</option>
+                </select>
             </div>
 
             <div class="toolbar" role="toolbar" aria-label="Editor actions">
-                <div class="dropdown">
-                    <button
-                        type="button"
-                        id="caseMenuBtn"
-                        class="btn btn-secondary"
-                        aria-haspopup="true"
-                        aria-expanded="false"
-                        aria-controls="caseMenu"
-                        title="Convert text case"
-                    >
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M4 7V4h16v3"/>
-                            <path d="M9 20h6"/>
-                            <path d="M12 4v16"/>
-                        </svg>
-                        <span class="btn-label">Case</span>
-                        <svg class="icon dropdown-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="6 9 12 15 18 9"/>
-                        </svg>
-                    </button>
-                    <div id="caseMenu" class="submenu" role="menu" aria-labelledby="caseMenuBtn" hidden>
-                        <button type="button" class="submenu-item" role="menuitem" data-case="sentence">Sentence case</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-case="lower">lower case</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-case="upper">UPPER CASE</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-case="capitalized">Capitalized Case</button>
-                    </div>
-                </div>
-
                 <button type="button" id="saveBtn" class="btn" title="Download note as .txt (Ctrl+S)">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
@@ -111,6 +88,69 @@
                     <span class="btn-label">Search</span>
                 </button>
 
+                <button type="button" id="previewBtn" class="btn btn-secondary" aria-pressed="false" title="Toggle formatted preview">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                        <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                    <span class="btn-label">Preview</span>
+                </button>
+
+                <button type="button" id="tasksBtn" class="btn btn-secondary" aria-expanded="false" aria-controls="tasksDrawer" title="To-Do list & reminders">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9 11l3 3L22 4"/>
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                    </svg>
+                    <span class="btn-label">Tasks</span>
+                    <span id="tasksBadge" class="tasks-badge" hidden>0</span>
+                </button>
+
+                <button
+                    type="button"
+                    id="voiceBtn"
+                    class="icon-btn"
+                    aria-label="Voice dictation"
+                    aria-pressed="false"
+                    title="Voice dictation"
+                    hidden
+                >
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                        <line x1="12" y1="19" x2="12" y2="23"/>
+                        <line x1="8" y1="23" x2="16" y2="23"/>
+                    </svg>
+                </button>
+
+                <div class="dropdown">
+                    <button
+                        type="button"
+                        id="moreMenuBtn"
+                        class="icon-btn"
+                        aria-label="More tools"
+                        aria-haspopup="true"
+                        aria-expanded="false"
+                        aria-controls="moreMenu"
+                        title="More tools & Command Palette (Ctrl+K)"
+                    >
+                        <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <circle cx="12" cy="5" r="2"/>
+                            <circle cx="12" cy="12" r="2"/>
+                            <circle cx="12" cy="19" r="2"/>
+                        </svg>
+                    </button>
+                    <div id="moreMenu" class="submenu more-submenu" role="menu" aria-labelledby="moreMenuBtn" hidden>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="command">Command Palette (Ctrl+K)</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="ai">AI Rewrite &amp; Summary</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="templates">WhatsApp Templates</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="tags">Manage Tags</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="share">Share Note Link</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="import">Import .txt / .md</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="settings">Editor Settings</button>
+                    </div>
+                </div>
+                <input type="file" id="importNoteInput" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
+
                 <button type="button" id="accountBtn" class="btn btn-secondary" title="Sign in & cloud sync">
                     <span id="syncDot" class="sync-dot" data-state="signed-out" aria-hidden="true"></span>
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -133,9 +173,9 @@
                     type="button"
                     id="darkModeBtn"
                     class="icon-btn"
-                    aria-label="Toggle dark mode"
+                    aria-label="Switch theme"
                     aria-pressed="false"
-                    title="Toggle dark mode"
+                    title="Cycle theme (Light / Dark / Command Line)"
                 >
                     <svg id="moonIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
@@ -151,6 +191,10 @@
                         <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
                         <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
                     </svg>
+                    <svg id="cmdIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                        <polyline points="4 17 10 11 4 5"/>
+                        <line x1="12" y1="19" x2="20" y2="19"/>
+                    </svg>
                 </button>
             </div>
         </header>
@@ -158,7 +202,12 @@
         <div class="workspace" id="workspace">
             <aside id="notesSidebar" class="sidebar" aria-label="Notes list">
                 <div class="sidebar-header">
-                    <h2 class="sidebar-title">Notes</h2>
+                    <div class="sidebar-tabs" role="tablist" aria-label="Notes view">
+                        <button type="button" id="notesTabBtn" class="sidebar-tab active" role="tab" aria-selected="true">Notes</button>
+                        <button type="button" id="trashTabBtn" class="sidebar-tab" role="tab" aria-selected="false">
+                            Trash <span id="trashBadge" class="trash-badge" hidden>0</span>
+                        </button>
+                    </div>
                     <button type="button" id="newNoteBtn" class="btn btn-sm" title="Create a new note">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <line x1="12" y1="5" x2="12" y2="19"/>
@@ -166,9 +215,10 @@
                         </svg>
                         <span>New</span>
                     </button>
+                    <button type="button" id="emptyTrashBtn" class="btn btn-danger-outline btn-sm" hidden>Empty</button>
                 </div>
 
-                <div class="sidebar-search">
+                <div id="sidebarFilters" class="sidebar-search">
                     <label for="noteFilterInput" class="sr-only">Filter notes</label>
                     <input
                         type="search"
@@ -177,6 +227,15 @@
                         placeholder="Filter notes..."
                         autocomplete="off"
                     >
+                    <div class="tag-filter-row">
+                        <label for="tagFilterSelect" class="sr-only">Filter by tag</label>
+                        <select id="tagFilterSelect" class="input tag-filter-select">
+                            <option value="">All tags</option>
+                        </select>
+                        <button type="button" id="manageTagsBtn" class="btn btn-secondary btn-sm tag-manage-btn" title="Create or delete tags" aria-label="Manage tags">
+                            + Tag
+                        </button>
+                    </div>
                 </div>
 
                 <ul id="notesList" class="notes-list"></ul>
@@ -184,11 +243,159 @@
 
             <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
 
-            <main class="editor-stage">
+            <main class="editor-stage" id="editorStage">
                 <label for="editor" class="sr-only">Note content</label>
                 <div id="editorBackdrop" class="editor-backdrop" aria-hidden="true"></div>
-                <textarea id="editor" class="textarea" placeholder="Start typing..." spellcheck="true"></textarea>
+                <div id="caretMirror" class="editor-backdrop caret-mirror" aria-hidden="true"></div>
+                <textarea id="editor" class="textarea" placeholder="Start typing... (select text to format, or drop a .txt/.md file)" spellcheck="true"></textarea>
+                <div id="dropOverlay" class="drop-overlay" hidden>Drop .txt or .md file to open as a new note</div>
+                <button type="button" id="exitZenBtn" class="btn btn-secondary btn-sm zen-exit-btn" hidden>Exit Focus</button>
+
+                <div id="editorPreview" class="editor-preview" hidden>
+                    <div class="wa-preview-bar">
+                        <span class="wa-preview-badge">WhatsApp Preview</span>
+                        <div class="wa-preview-actions">
+                            <button type="button" id="copyWhatsAppBtn" class="btn btn-secondary btn-sm">Copy for WhatsApp</button>
+                            <button type="button" id="exitPreviewBtn" class="btn btn-sm">Edit</button>
+                        </div>
+                    </div>
+                    <div class="wa-chat-canvas">
+                        <div class="wa-bubble">
+                            <div id="waMessageBody" class="wa-message-body"></div>
+                            <div class="wa-meta" aria-hidden="true">
+                                <span id="waTimeStamp"></span>
+                                <svg class="wa-checks" viewBox="0 0 18 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="1.5 6.5 4.8 9.8 11.5 2.5"/>
+                                    <polyline points="6.5 6.5 9.8 9.8 16.5 2.5"/>
+                                </svg>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    id="formatPill"
+                    class="format-pill"
+                    role="toolbar"
+                    aria-label="Text formatting"
+                    hidden
+                >
+                    <button type="button" class="format-btn" data-format="bold" title="Bold (*text*)">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/>
+                            <path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="format-btn" data-format="italic" title="Italic (_text_)">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="19" y1="4" x2="10" y2="4"/>
+                            <line x1="14" y1="20" x2="5" y2="20"/>
+                            <line x1="15" y1="4" x2="9" y2="20"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="format-btn" data-format="strike" title="Strikethrough (~text~)">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M16 4H9a3 3 0 0 0-2.83 4"/>
+                            <path d="M14 12a4 4 0 0 1 0 8H6"/>
+                            <line x1="4" y1="12" x2="20" y2="12"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="format-btn" data-format="mono" title="Monospace (`text`)">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="8 7 3 12 8 17"/>
+                            <polyline points="16 7 21 12 16 17"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="format-btn" data-format="numbered" title="Numbered list (1. item)">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="10" y1="6" x2="21" y2="6"/>
+                            <line x1="10" y1="12" x2="21" y2="12"/>
+                            <line x1="10" y1="18" x2="21" y2="18"/>
+                            <path d="M4 6h1v4"/>
+                            <path d="M4 10h2"/>
+                            <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="format-btn" data-format="bullet" title="Bulleted list (- item)">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="9" y1="6" x2="20" y2="6"/>
+                            <line x1="9" y1="12" x2="20" y2="12"/>
+                            <line x1="9" y1="18" x2="20" y2="18"/>
+                            <circle cx="4.5" cy="6" r="1" fill="currentColor"/>
+                            <circle cx="4.5" cy="12" r="1" fill="currentColor"/>
+                            <circle cx="4.5" cy="18" r="1" fill="currentColor"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="format-btn" data-format="quote" title="Quote (> text)">
+                        <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M10 7H6a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2H4v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Zm10 0h-4a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2h-1v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Z"/>
+                        </svg>
+                    </button>
+
+                    <span class="pill-divider" aria-hidden="true"></span>
+
+                    <div class="pill-dropdown">
+                        <button
+                            type="button"
+                            id="pillCaseBtn"
+                            class="format-btn format-btn-text"
+                            aria-haspopup="true"
+                            aria-expanded="false"
+                            aria-controls="pillCaseMenu"
+                            title="Change text case"
+                        >
+                            Aa
+                        </button>
+                        <div id="pillCaseMenu" class="submenu pill-submenu" role="menu" aria-labelledby="pillCaseBtn" hidden>
+                            <button type="button" class="submenu-item" role="menuitem" data-case="sentence">Sentence case</button>
+                            <button type="button" class="submenu-item" role="menuitem" data-case="lower">lower case</button>
+                            <button type="button" class="submenu-item" role="menuitem" data-case="upper">UPPER CASE</button>
+                            <button type="button" class="submenu-item" role="menuitem" data-case="capitalized">Capitalized Case</button>
+                        </div>
+                    </div>
+
+                    <button type="button" id="pillAddTaskBtn" class="format-btn format-btn-text" title="Add selection to To-Do list">
+                        +Task
+                    </button>
+                </div>
             </main>
+
+            <aside id="tasksDrawer" class="tasks-drawer" aria-label="To-Do list and reminders" hidden>
+                <div class="tasks-header">
+                    <h2 class="sidebar-title">To-Do &amp; Reminders</h2>
+                    <div class="tasks-header-actions">
+                        <button type="button" id="enableAlertsBtn" class="btn btn-secondary btn-sm" hidden>Enable Alerts</button>
+                        <button type="button" id="closeTasksBtn" class="close-btn" aria-label="Close tasks panel">&times;</button>
+                    </div>
+                </div>
+
+                <form id="todoForm" class="todo-form">
+                    <label for="todoTextInput" class="sr-only">Task description</label>
+                    <input
+                        type="text"
+                        id="todoTextInput"
+                        class="input"
+                        placeholder="Add a task..."
+                        maxlength="300"
+                        autocomplete="off"
+                        required
+                    >
+                    <div class="todo-due-row">
+                        <label for="todoDueInput" class="todo-due-label">Remind</label>
+                        <input type="datetime-local" id="todoDueInput" class="input todo-due-input">
+                        <button type="submit" class="btn btn-sm">Add</button>
+                    </div>
+                </form>
+
+                <div class="todo-filters" role="group" aria-label="Filter tasks">
+                    <button type="button" class="todo-filter-btn active" data-todo-filter="all">All</button>
+                    <button type="button" class="todo-filter-btn" data-todo-filter="active">Active</button>
+                    <button type="button" class="todo-filter-btn" data-todo-filter="done">Done</button>
+                    <button type="button" id="clearDoneTodosBtn" class="text-link-btn">Clear Done</button>
+                </div>
+
+                <ul id="todosList" class="todos-list"></ul>
+            </aside>
         </div>
 
         <footer class="status-bar">
@@ -452,6 +659,145 @@
                 <button type="button" id="importBackupBtn" class="btn btn-secondary btn-sm">Import .json</button>
                 <input type="file" id="importBackupInput" accept=".json,application/json" hidden>
             </div>
+        </div>
+    </div>
+
+    <!-- Unified Tools Modal Backdrop -->
+    <div id="toolBackdrop" class="modal-backdrop" hidden></div>
+
+    <!-- Command Palette (Ctrl+K) -->
+    <div id="commandDialog" class="modal-dialog command-dialog" role="dialog" aria-modal="true" aria-label="Command Palette" hidden>
+        <label for="commandInput" class="sr-only">Search commands or notes</label>
+        <input type="search" id="commandInput" class="input" placeholder="Type a command or search notes..." autocomplete="off">
+        <ul id="commandList" class="command-list"></ul>
+    </div>
+
+    <!-- Editor Settings Dialog -->
+    <div id="settingsDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+        <div class="modal-header">
+            <h2 id="settingsTitle" class="search-title">Editor Settings &amp; Theme</h2>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+        </div>
+        <div class="form-field">
+            <label for="prefTheme">App Theme</label>
+            <select id="prefTheme" class="input">
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+                <option value="cmd">Command Line (CMD)</option>
+            </select>
+        </div>
+        <div class="form-field">
+            <label for="prefFontSize">Font Size</label>
+            <select id="prefFontSize" class="input">
+                <option value="sm">Small (14px)</option>
+                <option value="md">Medium (16px)</option>
+                <option value="lg">Large (18px)</option>
+            </select>
+        </div>
+        <div class="form-field">
+            <div class="color-header-row">
+                <label>Background &amp; Text Color</label>
+                <button type="button" id="resetColorsBtn" class="text-link-btn">Reset to theme</button>
+            </div>
+            <div class="color-pickers-row">
+                <label class="color-picker-field" for="prefBgColor">
+                    <span>Background</span>
+                    <input type="color" id="prefBgColor" value="#ffffff" aria-label="Editor background color">
+                </label>
+                <label class="color-picker-field" for="prefTextColor">
+                    <span>Text</span>
+                    <input type="color" id="prefTextColor" value="#18181b" aria-label="Editor text color">
+                </label>
+            </div>
+            <div id="colorPresetGrid" class="color-presets-grid" role="group" aria-label="Color presets"></div>
+        </div>
+        <label class="checkbox-label">
+            <input type="checkbox" id="prefMono">
+            <span>Use monospace font in editor</span>
+        </label>
+        <label class="checkbox-label">
+            <input type="checkbox" id="prefZen">
+            <span>Focus / Zen mode (hide sidebars)</span>
+        </label>
+    </div>
+
+    <!-- Templates Dialog -->
+    <div id="templatesDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="templatesTitle" hidden>
+        <div class="modal-header">
+            <h2 id="templatesTitle" class="search-title">WhatsApp &amp; Note Templates</h2>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+        </div>
+        <form id="saveTemplateForm" class="todo-due-row">
+            <input type="text" id="newTemplateNameInput" class="input" placeholder="Save current note as template..." maxlength="60" required>
+            <button type="submit" class="btn btn-sm">Save</button>
+        </form>
+        <ul id="templatesList" class="command-list"></ul>
+    </div>
+
+    <!-- Manage Tags Dialog -->
+    <div id="tagsDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="tagsDialogTitle" hidden>
+        <div class="modal-header">
+            <h2 id="tagsDialogTitle" class="search-title">Create &amp; Delete Tags</h2>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+        </div>
+        <form id="createTagForm" class="todo-due-row">
+            <input type="text" id="newTagNameInput" class="input" placeholder="New tag name (e.g. Finance)" maxlength="24" required>
+            <input type="color" id="newTagColorInput" class="tag-color-input" value="#3b82f6" aria-label="Tag color" title="Tag color">
+            <button type="submit" class="btn btn-sm">Add</button>
+        </form>
+        <ul id="tagsManageList" class="command-list"></ul>
+    </div>
+
+    <!-- Share Note Dialog -->
+    <div id="shareDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="shareTitle" hidden>
+        <div class="modal-header">
+            <h2 id="shareTitle" class="search-title">Share Read-Only Link</h2>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+        </div>
+        <p class="modal-help">Generate a public read-only snapshot link for the active note.</p>
+        <div id="shareLinkBox" class="form-field" hidden>
+            <label for="shareUrlInput">Share URL</label>
+            <div class="todo-due-row">
+                <input type="text" id="shareUrlInput" class="input" readonly>
+                <button type="button" id="copyShareUrlBtn" class="btn btn-secondary btn-sm">Copy</button>
+            </div>
+        </div>
+        <div id="shareStatusBanner" class="sync-banner" hidden></div>
+        <div class="modal-actions">
+            <button type="button" id="generateShareBtn" class="btn">Create / Update Link</button>
+            <button type="button" id="revokeShareBtn" class="btn btn-danger-outline">Revoke Link</button>
+        </div>
+    </div>
+
+    <!-- AI Assist Dialog -->
+    <div id="aiDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="aiTitle" hidden>
+        <div class="modal-header">
+            <h2 id="aiTitle" class="search-title">Smart Note Assistant</h2>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-ai-mode="summarize">Summarize</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-ai-mode="whatsapp">Format for WhatsApp</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-ai-mode="extract-tasks">Extract Tasks</button>
+        </div>
+        <div id="aiStatusText" class="match-info"></div>
+        <textarea id="aiResultOutput" class="input ai-output" rows="6" readonly placeholder="Result will appear here..."></textarea>
+        <div class="modal-actions">
+            <button type="button" id="aiApplyBtn" class="btn btn-sm" hidden>Replace Note</button>
+            <button type="button" id="aiInsertBtn" class="btn btn-secondary btn-sm" hidden>Append to Note</button>
+            <button type="button" id="aiAddTasksBtn" class="btn btn-sm" hidden>Add to Tasks</button>
+        </div>
+    </div>
+
+    <div id="reminderToast" class="reminder-toast" role="alert" aria-live="assertive" hidden>
+        <div class="reminder-toast-body">
+            <strong class="reminder-toast-title">Reminder</strong>
+            <p id="reminderToastText" class="reminder-toast-text"></p>
+        </div>
+        <div class="reminder-toast-actions">
+            <button type="button" id="reminderDoneBtn" class="btn btn-sm">Done</button>
+            <button type="button" id="reminderSnoozeBtn" class="btn btn-secondary btn-sm">Snooze 10m</button>
+            <button type="button" id="reminderDismissBtn" class="close-btn" aria-label="Dismiss reminder">&times;</button>
         </div>
     </div>
 </body>

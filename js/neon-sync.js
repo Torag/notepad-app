@@ -21,11 +21,20 @@ function isValidAvatarUrl(value) {
  * Create a multi-user Neon Auth + Postgres backend sync manager.
  * @param {object} params
  * @param {ReturnType<import('./notes-store.js').createNotesStore>} params.store
+ * @param {ReturnType<import('./todos-store.js').createTodosStore>} [params.todosStore]
  * @param {() => void} params.onNotesUpdated
+ * @param {() => void} [params.onTodosUpdated]
  * @param {(status: { state: string, message: string, user?: object|null, lastSyncAt?: number|null }) => void} params.onStatusChange
  * @param {(url: string) => object} [params.createClient]
  */
-export function createNeonSyncManager({ store, onNotesUpdated, onStatusChange, createClient = createAuthClient }) {
+export function createNeonSyncManager({
+    store,
+    todosStore = null,
+    onNotesUpdated,
+    onTodosUpdated = () => {},
+    onStatusChange,
+    createClient = createAuthClient,
+}) {
     let authClient = null;
     let resolvedAuthUrl = '';
     let currentUser = null;
@@ -67,7 +76,9 @@ export function createNeonSyncManager({ store, onNotesUpdated, onStatusChange, c
         const previousUserId = storageGet(STORAGE_KEYS.NEON_USER_ID);
         if (previousUserId && previousUserId !== nextUserId) {
             store.resetToEmpty();
+            if (todosStore) todosStore.resetToEmpty();
             onNotesUpdated();
+            onTodosUpdated();
         }
         storageSet(STORAGE_KEYS.NEON_USER_ID, nextUserId);
     }
@@ -156,7 +167,9 @@ export function createNeonSyncManager({ store, onNotesUpdated, onStatusChange, c
         saveConfig({ ...cfg, lastSyncAt: null });
 
         store.resetToEmpty();
+        if (todosStore) todosStore.resetToEmpty();
         onNotesUpdated();
+        onTodosUpdated();
         onStatusChange({ state: 'signed-out', message: 'Local only', user: null, lastSyncAt: null });
     }
 
@@ -319,7 +332,9 @@ export function createNeonSyncManager({ store, onNotesUpdated, onStatusChange, c
         const cfg = getConfig();
         saveConfig({ ...cfg, lastSyncAt: null });
         store.resetToEmpty();
+        if (todosStore) todosStore.resetToEmpty();
         onNotesUpdated();
+        onTodosUpdated();
         onStatusChange({
             state: 'signed-out',
             message: 'Account deleted permanently',
@@ -356,6 +371,9 @@ export function createNeonSyncManager({ store, onNotesUpdated, onStatusChange, c
                 typeof store.getSyncableNotes === 'function'
                     ? store.getSyncableNotes()
                     : store.getAllNotesRaw();
+            const sentPurgedIds = payloadNotes
+                .filter((n) => n && n.purged === true)
+                .map((n) => n.id);
             const response = await fetch('/api/notes/sync', {
                 method: 'POST',
                 headers: {
@@ -372,16 +390,44 @@ export function createNeonSyncManager({ store, onNotesUpdated, onStatusChange, c
             }
 
             const remoteNotes = Array.isArray(payload.notes) ? payload.notes : [];
-            const mergeResult = store.mergeRemoteNotes(remoteNotes);
+            const remotePurgedIds = Array.isArray(payload.purgedIds) ? payload.purgedIds : [];
+            const mergeResult = store.mergeRemoteNotes(remoteNotes, remotePurgedIds);
+            if (typeof store.clearPurgedIds === 'function') {
+                store.clearPurgedIds(sentPurgedIds);
+            }
             if (mergeResult.changed) {
                 onNotesUpdated();
+            }
+
+            if (todosStore) {
+                const todoRes = await fetch('/api/todos/sync', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({ todos: todosStore.getAllTodosRaw() }),
+                    cache: 'no-store',
+                });
+                const todoPayload = await todoRes.json().catch(() => ({}));
+                if (!todoRes.ok) {
+                    throw new Error(todoPayload.error || `Todo sync failed (${todoRes.status}).`);
+                }
+                const remoteTodos = Array.isArray(todoPayload.todos) ? todoPayload.todos : [];
+                const todoMerge = todosStore.mergeRemoteTodos(remoteTodos);
+                if (todoMerge.changed) {
+                    onTodosUpdated();
+                }
             }
 
             const now = Date.now();
             const cfg = getConfig();
             saveConfig({ ...cfg, lastSyncAt: now });
             onStatusChange({ state: 'synced', message: 'Synced', user: currentUser, lastSyncAt: now });
-            return { ok: true, lastSyncAt: now };
+            return {
+                ok: true,
+                lastSyncAt: now,
+            };
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Sync failed.';
             onStatusChange({ state: 'error', message, user: currentUser });
@@ -393,6 +439,58 @@ export function createNeonSyncManager({ store, onNotesUpdated, onStatusChange, c
                 syncNow();
             }
         }
+    }
+
+    async function shareNote({ noteId, title, content }) {
+        if (!currentUser) {
+            throw new Error('Sign in to create a shareable note link.');
+        }
+        const token = await getAccessToken();
+        const res = await fetch('/api/notes/share', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ noteId, title, content }),
+            cache: 'no-store',
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload.shareUrl) {
+            throw new Error(payload.error || 'Could not create share link.');
+        }
+        return payload;
+    }
+
+    async function unshareNote(noteId) {
+        if (!currentUser) {
+            throw new Error('Sign in first.');
+        }
+        const token = await getAccessToken();
+        const res = await fetch(`/api/notes/share/${encodeURIComponent(noteId)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(payload.error || 'Could not revoke share link.');
+        }
+        return Boolean(payload.revoked);
+    }
+
+    async function assistNote({ mode, text }) {
+        const res = await fetch('/api/ai/assist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode, text }),
+            cache: 'no-store',
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(payload.error || 'AI assist request failed.');
+        }
+        return payload;
     }
 
     function updateSettings({ autoSync }) {
@@ -420,6 +518,9 @@ export function createNeonSyncManager({ store, onNotesUpdated, onStatusChange, c
         removeAvatar,
         changePassword,
         deleteAccount,
+        shareNote,
+        unshareNote,
+        assistNote,
         signOut,
         syncNow,
     };

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'notepad-pwa-v9';
+const CACHE_NAME = 'notepad-pwa-v20';
 
 const APP_SHELL = [
     './',
