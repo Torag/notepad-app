@@ -1,4 +1,5 @@
 import { createAuthClient } from '@neon/auth';
+import { localAssist } from './local-assist.js';
 import { STORAGE_KEYS, storageGet, storageGetJSON, storageRemove, storageSet, storageSetJSON } from './storage.js';
 
 function isValidHttpUrl(value) {
@@ -11,6 +12,26 @@ function isValidHttpUrl(value) {
     }
 }
 
+// Upload in slices so that a large library never exceeds the server's request limit
+const MAX_BATCH_CHARS = 700_000;
+
+function splitIntoBatches(list) {
+    const batches = [[]];
+    let size = 0;
+    for (const item of list) {
+        const itemSize = JSON.stringify(item).length;
+        if (size > 0 && size + itemSize > MAX_BATCH_CHARS) {
+            batches.push([]);
+            size = 0;
+        }
+        batches[batches.length - 1].push(item);
+        size += itemSize;
+    }
+    return batches;
+}
+
+class SyncCancelled extends Error {}
+
 function isValidAvatarUrl(value) {
     if (!value) return false;
     if (value.startsWith('/api/avatars/') || value.startsWith('/assets/avatars/')) return true;
@@ -21,25 +42,37 @@ function isValidAvatarUrl(value) {
  * Create a multi-user Neon Auth + Postgres backend sync manager.
  * @param {object} params
  * @param {ReturnType<import('./notes-store.js').createNotesStore>} params.store
- * @param {ReturnType<import('./todos-store.js').createTodosStore>} [params.todosStore]
+ * @param {ReturnType<import('./todos-store.js').createTodosStore>} params.todosStore
+ * @param {ReturnType<import('./tags-store.js').createTagsStore>} params.tagsStore
+ * @param {ReturnType<import('./templates-store.js').createTemplatesStore>} params.templatesStore
  * @param {() => void} params.onNotesUpdated
  * @param {() => void} [params.onTodosUpdated]
+ * @param {() => void} [params.onLibraryUpdated] tags or templates changed
+ * @param {() => void} [params.beforeMerge] save whatever is still only in the editor
+ * @param {(reason: 'sign-out'|'user-switch') => boolean} [params.confirmDiscard]
+ *   called when unsynced changes are about to be removed from this device
  * @param {(status: { state: string, message: string, user?: object|null, lastSyncAt?: number|null }) => void} params.onStatusChange
  * @param {(url: string) => object} [params.createClient]
  */
 export function createNeonSyncManager({
     store,
-    todosStore = null,
+    todosStore,
+    tagsStore,
+    templatesStore,
     onNotesUpdated,
     onTodosUpdated = () => {},
+    onLibraryUpdated = () => {},
+    beforeMerge = () => {},
+    confirmDiscard = () => true,
     onStatusChange,
     createClient = createAuthClient,
 }) {
     let authClient = null;
     let resolvedAuthUrl = '';
     let currentUser = null;
-    let syncInFlight = false;
-    let syncQueued = false;
+    let syncInFlight = null;
+    let syncQueued = null;
+    let session = 0; // goes up when the signed-in user changes, so a late sync response is ignored
 
     function getConfig() {
         const saved = storageGetJSON(STORAGE_KEYS.NEON_CONFIG, null);
@@ -72,15 +105,37 @@ export function createNeonSyncManager({
         return authClient;
     }
 
+    function hasUnsyncedChanges() {
+        return [store, todosStore, tagsStore, templatesStore].some((s) => s.hasUnsyncedChanges());
+    }
+
+    function clearLocalData() {
+        session += 1;
+        store.resetToEmpty();
+        todosStore.resetToEmpty();
+        tagsStore.resetToDefaults();
+        templatesStore.resetToEmpty();
+        onNotesUpdated();
+        onTodosUpdated();
+        onLibraryUpdated();
+    }
+
+    function forgetUser() {
+        currentUser = null;
+        storageRemove(STORAGE_KEYS.NEON_USER_ID);
+        saveConfig({ ...getConfig(), lastSyncAt: null });
+    }
+
+    /** Returns false when the user chose to keep the previous account's unsynced changes. */
     function handleUserSwitchIsolation(nextUserId) {
         const previousUserId = storageGet(STORAGE_KEYS.NEON_USER_ID);
         if (previousUserId && previousUserId !== nextUserId) {
-            store.resetToEmpty();
-            if (todosStore) todosStore.resetToEmpty();
-            onNotesUpdated();
-            onTodosUpdated();
+            beforeMerge();
+            if (hasUnsyncedChanges() && !confirmDiscard('user-switch')) return false;
+            clearLocalData();
         }
         storageSet(STORAGE_KEYS.NEON_USER_ID, nextUserId);
+        return true;
     }
 
     async function restoreSession() {
@@ -93,14 +148,25 @@ export function createNeonSyncManager({
             }
 
             const user = (data && data.user) || (data && data.session && data.session.user) || null;
-            currentUser = user;
-
             if (!user) {
+                currentUser = null;
+                session += 1;
                 onStatusChange({ state: 'signed-out', message: 'Local only', user: null });
                 return null;
             }
 
-            handleUserSwitchIsolation(user.id);
+            if (!handleUserSwitchIsolation(user.id)) {
+                await auth.signOut();
+                currentUser = null;
+                onStatusChange({
+                    state: 'signed-out',
+                    message: 'Signed out again. The other account\'s unsynced changes are still on this device.',
+                    user: null,
+                });
+                return null;
+            }
+            if (!currentUser || currentUser.id !== user.id) session += 1;
+            currentUser = user;
             onStatusChange({
                 state: cfg.lastSyncAt ? 'synced' : 'signed-in',
                 message: 'Signed in',
@@ -156,21 +222,25 @@ export function createNeonSyncManager({
         return restoreSession();
     }
 
+    /** Upload what is left, then sign out. Resolves to false when the user decided to stay signed in. */
     async function signOut() {
-        if (authClient) {
-            await authClient.signOut();
+        beforeMerge();
+        if (currentUser) {
+            await syncNow();
+            beforeMerge();
         }
-        currentUser = null;
-        storageRemove(STORAGE_KEYS.NEON_USER_ID);
+        if (hasUnsyncedChanges() && !confirmDiscard('sign-out')) return false;
 
-        const cfg = getConfig();
-        saveConfig({ ...cfg, lastSyncAt: null });
-
-        store.resetToEmpty();
-        if (todosStore) todosStore.resetToEmpty();
-        onNotesUpdated();
-        onTodosUpdated();
+        if (authClient) {
+            const result = await authClient.signOut();
+            if (result && result.error) {
+                throw new Error(result.error.message || 'Could not sign out. Your notes are still on this device.');
+            }
+        }
+        forgetUser();
+        clearLocalData();
         onStatusChange({ state: 'signed-out', message: 'Local only', user: null, lastSyncAt: null });
+        return true;
     }
 
     async function sendPasswordResetCode(email) {
@@ -327,14 +397,8 @@ export function createNeonSyncManager({
                 // Session was already removed via cascade delete
             }
         }
-        currentUser = null;
-        storageRemove(STORAGE_KEYS.NEON_USER_ID);
-        const cfg = getConfig();
-        saveConfig({ ...cfg, lastSyncAt: null });
-        store.resetToEmpty();
-        if (todosStore) todosStore.resetToEmpty();
-        onNotesUpdated();
-        onTodosUpdated();
+        forgetUser();
+        clearLocalData();
         onStatusChange({
             state: 'signed-out',
             message: 'Account deleted permanently',
@@ -352,93 +416,112 @@ export function createNeonSyncManager({
         return data.token;
     }
 
-    async function syncNow() {
-        if (!currentUser) {
-            return { ok: false, error: 'Sign in to sync across devices.' };
-        }
-
-        if (syncInFlight) {
-            syncQueued = true;
-            return { ok: true, queued: true };
-        }
-
-        syncInFlight = true;
-        onStatusChange({ state: 'syncing', message: 'Syncing notes...', user: currentUser });
-
-        try {
+    /** Upload a list in batches and return the server's full reply. */
+    async function push(url, field, list, isCurrent) {
+        const batches = splitIntoBatches(list);
+        let payload = {};
+        for (let i = 0; i < batches.length; i += 1) {
             const token = await getAccessToken();
-            const payloadNotes =
-                typeof store.getSyncableNotes === 'function'
-                    ? store.getSyncableNotes()
-                    : store.getAllNotesRaw();
-            const sentPurgedIds = payloadNotes
-                .filter((n) => n && n.purged === true)
-                .map((n) => n.id);
-            const response = await fetch('/api/notes/sync', {
+            // Never send one user's data with another user's token
+            if (!isCurrent()) throw new SyncCancelled();
+            const response = await fetch(url, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     Authorization: `Bearer ${token}`,
                 },
-                body: JSON.stringify({ notes: payloadNotes }),
+                body: JSON.stringify({ [field]: batches[i], partial: i < batches.length - 1 }),
                 cache: 'no-store',
             });
-
-            const payload = await response.json().catch(() => ({}));
+            payload = await response.json().catch(() => ({}));
+            if (!isCurrent()) throw new SyncCancelled();
             if (!response.ok) {
                 throw new Error(payload.error || `Sync failed (${response.status}).`);
             }
+        }
+        if (!Array.isArray(payload[field])) throw new Error('Unexpected reply from the server.');
+        beforeMerge();
+        return payload;
+    }
 
-            const remoteNotes = Array.isArray(payload.notes) ? payload.notes : [];
-            const remotePurgedIds = Array.isArray(payload.purgedIds) ? payload.purgedIds : [];
-            const mergeResult = store.mergeRemoteNotes(remoteNotes, remotePurgedIds);
-            if (typeof store.clearPurgedIds === 'function') {
-                store.clearPurgedIds(sentPurgedIds);
-            }
-            if (mergeResult.changed) {
-                onNotesUpdated();
-            }
+    async function runSync() {
+        const startedIn = session;
+        const isCurrent = () =>
+            session === startedIn &&
+            Boolean(currentUser) &&
+            // Another tab may have signed out or switched accounts
+            storageGet(STORAGE_KEYS.NEON_USER_ID) === currentUser.id;
+        onStatusChange({ state: 'syncing', message: 'Syncing notes...', user: currentUser });
 
-            if (todosStore) {
-                const todoRes = await fetch('/api/todos/sync', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${token}`,
-                    },
-                    body: JSON.stringify({ todos: todosStore.getAllTodosRaw() }),
-                    cache: 'no-store',
-                });
-                const todoPayload = await todoRes.json().catch(() => ({}));
-                if (!todoRes.ok) {
-                    throw new Error(todoPayload.error || `Todo sync failed (${todoRes.status}).`);
-                }
-                const remoteTodos = Array.isArray(todoPayload.todos) ? todoPayload.todos : [];
-                const todoMerge = todosStore.mergeRemoteTodos(remoteTodos);
-                if (todoMerge.changed) {
-                    onTodosUpdated();
-                }
+        try {
+            let saved = true;
+
+            const purgedIds = store.getPendingPurges();
+            const outgoingNotes = [
+                ...store.getUnsynced().map(({ isStarter, fromRemote, syncedAt, ...note }) => note),
+                ...purgedIds.map((id) => ({ id, title: '', content: '', purged: true })),
+            ];
+            const notesReply = await push('/api/notes/sync', 'notes', outgoingNotes, isCurrent);
+            store.confirmPurges(purgedIds);
+            const notesMerge = store.mergeRemoteNotes(notesReply.notes, notesReply.purgedIds);
+            saved = saved && notesMerge.saved;
+            if (notesMerge.changed) onNotesUpdated();
+
+            const todosReply = await push('/api/todos/sync', 'todos', todosStore.getUnsynced(), isCurrent);
+            const todosMerge = todosStore.mergeRemoteTodos(todosReply.todos);
+            saved = saved && todosMerge.saved;
+            if (todosMerge.changed) onTodosUpdated();
+
+            const libraryReply = await push(
+                '/api/library/sync',
+                'items',
+                [
+                    ...tagsStore.getUnsynced().map((t) => ({ ...t, kind: 'tag' })),
+                    ...templatesStore.getUnsynced().map((t) => ({ ...t, kind: 'template' })),
+                ],
+                isCurrent
+            );
+            const tagsMerge = tagsStore.mergeRemote(libraryReply.items.filter((i) => i.kind === 'tag'));
+            const templatesMerge = templatesStore.mergeRemote(
+                libraryReply.items.filter((i) => i.kind === 'template')
+            );
+            saved = saved && tagsMerge.saved && templatesMerge.saved;
+            if (tagsMerge.changed || templatesMerge.changed) onLibraryUpdated();
+
+            if (!saved) {
+                throw new Error('Synced to the cloud, but this browser has no room left to keep a local copy.');
             }
 
             const now = Date.now();
-            const cfg = getConfig();
-            saveConfig({ ...cfg, lastSyncAt: now });
+            saveConfig({ ...getConfig(), lastSyncAt: now });
             onStatusChange({ state: 'synced', message: 'Synced', user: currentUser, lastSyncAt: now });
-            return {
-                ok: true,
-                lastSyncAt: now,
-            };
+            return { ok: true, lastSyncAt: now };
         } catch (err) {
+            if (err instanceof SyncCancelled) return { ok: false, error: 'Sync cancelled.' };
             const message = err instanceof Error ? err.message : 'Sync failed.';
-            onStatusChange({ state: 'error', message, user: currentUser });
+            if (isCurrent()) onStatusChange({ state: 'error', message, user: currentUser });
             return { ok: false, error: message };
-        } finally {
-            syncInFlight = false;
-            if (syncQueued) {
-                syncQueued = false;
-                syncNow();
-            }
         }
+    }
+
+    /** Sync now. While a sync is running, one more run is queued and its result returned. */
+    function syncNow() {
+        if (!currentUser) {
+            return Promise.resolve({ ok: false, error: 'Sign in to sync across devices.' });
+        }
+        if (syncInFlight) {
+            if (!syncQueued) {
+                syncQueued = syncInFlight.then(() => {
+                    syncQueued = null;
+                    return syncNow();
+                });
+            }
+            return syncQueued;
+        }
+        syncInFlight = runSync().finally(() => {
+            syncInFlight = null;
+        });
+        return syncInFlight;
     }
 
     async function shareNote({ noteId, title, content }) {
@@ -480,9 +563,16 @@ export function createNeonSyncManager({
     }
 
     async function assistNote({ mode, text }) {
+        // Signed-out text never leaves the device
+        if (!currentUser) return localAssist(mode, text);
+
+        const token = await getAccessToken();
         const res = await fetch('/api/ai/assist', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
             body: JSON.stringify({ mode, text }),
             cache: 'no-store',
         });

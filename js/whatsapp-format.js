@@ -3,6 +3,7 @@ const INLINE_MARKERS = {
     italic: '_',
     strike: '~',
     mono: '`',
+    highlight: '==',
 };
 
 function toggleInlineFormat(text, start, end, marker) {
@@ -149,7 +150,7 @@ function toggleLineFormat(text, start, end, mode) {
  * @param {string} text
  * @param {number} start
  * @param {number} end
- * @param {'bold'|'italic'|'strike'|'mono'|'numbered'|'bullet'|'quote'} format
+ * @param {'bold'|'italic'|'strike'|'mono'|'highlight'|'numbered'|'bullet'|'quote'} format
  */
 export function applyWhatsAppFormat(text, start, end, format) {
     if (format in INLINE_MARKERS) {
@@ -214,9 +215,9 @@ export function handleListEnter(text, cursorPos) {
 }
 
 function appendFormattedInline(parent, lineText) {
-    // Parse `mono`, *bold*, _italic_, ~strike~, and https:// URLs safely with DOM nodes (no innerHTML)
+    // Parse `mono`, ==highlight==, *bold*, _italic_, ~strike~, and https:// URLs safely with DOM nodes (no innerHTML)
     const tokenRegex =
-        /(`[^`\n]+`|\*(?!\s)[^\n*]+?(?<!\s)\*|_(?!\s)[^\n_]+?(?<!\s)_|~(?!\s)[^\n~]+?(?<!\s)~|https?:\/\/[^\s<>"']+)/g;
+        /(`[^`\n]+`|==(?!\s)[^\n]+?(?<!\s)==|\*(?!\s)[^\n*]+?(?<!\s)\*|_(?!\s)[^\n_]+?(?<!\s)_|~(?!\s)[^\n~]+?(?<!\s)~|https?:\/\/[^\s<>"']+)/g;
     let lastIdx = 0;
     let match;
 
@@ -235,8 +236,13 @@ function appendFormattedInline(parent, lineText) {
             el.rel = 'noopener noreferrer';
             el.textContent = token;
         } else {
-            const inner = token.slice(1, -1);
-            if (token.startsWith('`')) {
+            const inner = token.startsWith('==') ? token.slice(2, -2) : token.slice(1, -1);
+            if (token.startsWith('==')) {
+                el = document.createElement('mark');
+                el.className = 'wa-highlight';
+                el.dataset.kind = 'marker';
+                appendFormattedInline(el, inner);
+            } else if (token.startsWith('`')) {
                 el = document.createElement('code');
                 el.textContent = inner;
             } else if (token.startsWith('*')) {

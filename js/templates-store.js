@@ -1,4 +1,5 @@
-import { STORAGE_KEYS, storageGetJSON, storageSetJSON } from './storage.js';
+import { STORAGE_KEYS } from './storage.js';
+import { createCollection, generateId, stripNullChars } from './collection-store.js';
 
 const BUILTIN_TEMPLATES = [
     {
@@ -21,50 +22,77 @@ const BUILTIN_TEMPLATES = [
     },
 ];
 
+function normalizeTemplate(item) {
+    if (typeof item.name !== 'string' || typeof item.content !== 'string') return null;
+    const name = stripNullChars(item.name).trim().slice(0, 60);
+    const content = stripNullChars(item.content);
+    return name && content ? { id: item.id, name, content, builtin: false } : null;
+}
+
+/**
+ * Create a template store: the built-in templates plus the user's own, which are synced.
+ */
 export function createTemplatesStore() {
-    let custom = [];
+    const collection = createCollection({ key: STORAGE_KEYS.TEMPLATES, normalize: normalizeTemplate });
+    collection.load();
 
-    function load() {
-        const saved = storageGetJSON(STORAGE_KEYS.TEMPLATES, null);
-        if (Array.isArray(saved)) {
-            custom = saved.filter(
-                (t) => t && typeof t.id === 'string' && typeof t.name === 'string' && typeof t.content === 'string'
-            );
-        }
-    }
-
-    function save() {
-        storageSetJSON(STORAGE_KEYS.TEMPLATES, custom);
-    }
-
-    function getTemplates() {
-        return [...BUILTIN_TEMPLATES, ...custom];
+    function customTemplates() {
+        return collection
+            .all()
+            .filter((t) => !t.deletedAt)
+            .sort((a, b) => b.createdAt - a.createdAt);
     }
 
     function addTemplate(name, content) {
-        const cleanName = (name || '').trim().slice(0, 60);
-        if (!cleanName || !content) return null;
-        const tpl = {
-            id: `tpl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            name: cleanName,
-            content,
-            builtin: false,
-        };
-        custom.unshift(tpl);
-        save();
+        const now = Date.now();
+        const tpl = collection.clean({
+            id: `tpl-${generateId('custom')}`,
+            name: name || '',
+            content: content || '',
+            createdAt: now,
+            updatedAt: now,
+        });
+        if (!tpl) return null;
+        collection.insert(tpl);
+        if (!collection.commit()) {
+            collection.remove(tpl.id);
+            return null;
+        }
         return tpl;
     }
 
     function deleteTemplate(id) {
-        const prevLen = custom.length;
-        custom = custom.filter((t) => t.id !== id);
-        if (custom.length !== prevLen) {
-            save();
-            return true;
-        }
-        return false;
+        const tpl = collection.get(id);
+        if (!tpl || tpl.deletedAt) return false;
+        collection.touch(tpl);
+        tpl.deletedAt = tpl.updatedAt;
+        collection.commit();
+        return true;
     }
 
-    load();
-    return { getTemplates, addTemplate, deleteTemplate };
+    return {
+        storageKey: STORAGE_KEYS.TEMPLATES,
+        getTemplates: () => [...BUILTIN_TEMPLATES, ...customTemplates()],
+        getCustomTemplates: () => customTemplates().map((t) => ({ ...t })),
+        getUnsynced: () => collection.unsynced().map((t) => ({ ...t })),
+        hasUnsyncedChanges: () => collection.unsynced().length > 0,
+        addTemplate,
+        deleteTemplate,
+        mergeRemote(list) {
+            const changed = collection.mergeRemote(list);
+            return { changed, saved: collection.commit() };
+        },
+        importTemplates(list) {
+            for (const raw of list) {
+                const tpl = collection.clean({ ...raw, syncedAt: null });
+                const local = tpl && collection.get(tpl.id);
+                if (!tpl || tpl.deletedAt || (local && !local.deletedAt)) continue;
+                if (local) tpl.updatedAt = Math.max(Date.now(), local.updatedAt + 1);
+                collection.insert(tpl);
+            }
+            return collection.commit();
+        },
+        resetToEmpty: () => collection.reset(),
+        refresh: collection.refresh,
+    };
 }

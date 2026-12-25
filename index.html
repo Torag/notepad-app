@@ -146,7 +146,10 @@
                         <button type="button" class="submenu-item" role="menuitem" data-tool="tags">Manage Tags</button>
                         <button type="button" class="submenu-item" role="menuitem" data-tool="share">Share Note Link</button>
                         <button type="button" class="submenu-item" role="menuitem" data-tool="import">Import .txt / .md</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="export-doc">Export Word (.doc)</button>
                         <button type="button" class="submenu-item" role="menuitem" data-tool="settings">Editor Settings</button>
+                        <button type="button" class="submenu-item phone-only" role="menuitem" data-tool="theme">Switch Theme</button>
+                        <button type="button" class="submenu-item phone-only" role="menuitem" data-tool="clear">Clear Note</button>
                     </div>
                 </div>
                 <input type="file" id="importNoteInput" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
@@ -243,21 +246,206 @@
 
             <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
 
-            <main class="editor-stage" id="editorStage">
-                <label for="editor" class="sr-only">Note content</label>
-                <div id="editorBackdrop" class="editor-backdrop" aria-hidden="true"></div>
-                <div id="caretMirror" class="editor-backdrop caret-mirror" aria-hidden="true"></div>
-                <textarea id="editor" class="textarea" placeholder="Start typing... (select text to format, or drop a .txt/.md file)" spellcheck="true"></textarea>
-                <div id="dropOverlay" class="drop-overlay" hidden>Drop .txt or .md file to open as a new note</div>
-                <button type="button" id="exitZenBtn" class="btn btn-secondary btn-sm zen-exit-btn" hidden>Exit Focus</button>
+            <div class="editor-shell">
+                <div id="docToolbar" class="doc-toolbar" role="toolbar" aria-label="Formatting">
+                    <div id="formatModeGroup" class="format-mode-switch" role="group" aria-label="Formatting type">
+                        <button type="button" class="format-mode-btn" data-format-mode="doc" aria-pressed="true" title="Word / Google Docs rich formatting">Text</button>
+                        <button type="button" class="format-mode-btn" data-format-mode="whatsapp" aria-pressed="false" title="WhatsApp syntax formatting (*bold*, _italic_, ~strike~)">WhatsApp</button>
+                    </div>
+
+                    <span class="doc-sep" aria-hidden="true"></span>
+
+                    <div id="docControls" class="doc-controls">
+                    <button type="button" class="doc-btn" data-doc-cmd="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                    </button>
+                    <button type="button" class="doc-btn" data-doc-cmd="redo" title="Redo (Ctrl+Y)" aria-label="Redo">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
+                    </button>
+
+                    <span class="doc-sep" aria-hidden="true"></span>
+
+                    <label for="docBlockSelect" class="sr-only">Text style</label>
+                    <select id="docBlockSelect" class="doc-select" title="Heading &amp; text style">
+                        <option value="p">Normal text</option>
+                        <option value="h1">Heading 1</option>
+                        <option value="h2">Heading 2</option>
+                        <option value="h3">Heading 3</option>
+                        <option value="blockquote">Quote</option>
+                        <option value="pre">Code block</option>
+                    </select>
+
+                    <label for="docFontSelect" class="sr-only">Font family</label>
+                    <select id="docFontSelect" class="doc-select" title="Font family">
+                        <option value="">Default font</option>
+                        <option value="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">Sans Serif</option>
+                        <option value="Georgia, 'Times New Roman', serif">Serif</option>
+                        <option value="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Monospace</option>
+                    </select>
+
+                    <label for="docFontSizeSelect" class="sr-only">Font size</label>
+                    <select id="docFontSizeSelect" class="doc-select doc-select-sm" title="Font size">
+                        <option value="">Size</option>
+                        <option value="12px">12</option>
+                        <option value="14px">14</option>
+                        <option value="16px">16</option>
+                        <option value="18px">18</option>
+                        <option value="22px">22</option>
+                        <option value="28px">28</option>
+                        <option value="36px">36</option>
+                    </select>
+
+                    <span class="doc-sep" aria-hidden="true"></span>
+
+                    <button type="button" class="doc-btn doc-btn-text" data-doc-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed="false"><strong>B</strong></button>
+                    <button type="button" class="doc-btn doc-btn-text" data-doc-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed="false"><em>I</em></button>
+                    <button type="button" class="doc-btn doc-btn-text" data-doc-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline" aria-pressed="false"><u>U</u></button>
+                    <button type="button" class="doc-btn doc-btn-text" data-doc-cmd="strikeThrough" title="Strikethrough" aria-label="Strikethrough" aria-pressed="false"><s>S</s></button>
+
+                    <label class="doc-color-btn" title="Text color">
+                        <span class="doc-color-letter">A</span>
+                        <span id="docTextColorBar" class="doc-color-bar"></span>
+                        <input type="color" id="docTextColorInput" value="#18181b" aria-label="Text color">
+                    </label>
+                    <label class="doc-color-btn" title="Highlight color">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l-4 4v3h3l4-4"/><path d="M9 11l7-7 5 5-7 7z"/></svg>
+                        <span id="docHighlightColorBar" class="doc-color-bar doc-highlight-bar"></span>
+                        <input type="color" id="docHighlightColorInput" value="#fef08a" aria-label="Highlight color">
+                    </label>
+
+                    <span class="doc-sep" aria-hidden="true"></span>
+
+                    <button type="button" class="doc-btn" data-doc-cmd="justifyLeft" title="Align left" aria-label="Align left" aria-pressed="false">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
+                    </button>
+                    <button type="button" class="doc-btn" data-doc-cmd="justifyCenter" title="Align center" aria-label="Align center" aria-pressed="false">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+                    </button>
+                    <button type="button" class="doc-btn" data-doc-cmd="justifyRight" title="Align right" aria-label="Align right" aria-pressed="false">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>
+                    </button>
+                    <button type="button" class="doc-btn" data-doc-cmd="justifyFull" title="Justify" aria-label="Justify" aria-pressed="false">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                    </button>
+
+                    <span class="doc-sep" aria-hidden="true"></span>
+
+                    <button type="button" class="doc-btn" data-doc-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list" aria-pressed="false">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>
+                    </button>
+                    <button type="button" class="doc-btn" data-doc-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list" aria-pressed="false">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
+                    </button>
+                    <button type="button" class="doc-btn" data-doc-cmd="outdent" title="Decrease indent" aria-label="Decrease indent">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="7 8 3 12 7 16"/><line x1="21" y1="12" x2="11" y2="12"/><line x1="21" y1="6" x2="11" y2="6"/><line x1="21" y1="18" x2="11" y2="18"/></svg>
+                    </button>
+                    <button type="button" class="doc-btn" data-doc-cmd="indent" title="Increase indent" aria-label="Increase indent">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 8 7 12 3 16"/><line x1="21" y1="12" x2="11" y2="12"/><line x1="21" y1="6" x2="11" y2="6"/><line x1="21" y1="18" x2="11" y2="18"/></svg>
+                    </button>
+
+                    <span class="doc-sep" aria-hidden="true"></span>
+
+                    <button type="button" class="doc-btn" id="docLinkBtn" title="Insert link" aria-label="Insert link">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    </button>
+                    <button type="button" class="doc-btn" data-doc-cmd="insertHorizontalRule" title="Insert divider line" aria-label="Insert divider line">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/></svg>
+                    </button>
+                    <button type="button" class="doc-btn doc-btn-text" id="docClearFormatBtn" title="Clear formatting" aria-label="Clear formatting">T<sub>x</sub></button>
+                    </div>
+
+                    <div id="waControls" class="doc-controls" hidden>
+                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="bold" title="WhatsApp Bold (*text*)"><strong>*B*</strong></button>
+                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="italic" title="WhatsApp Italic (_text_)"><em>_I_</em></button>
+                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="strike" title="WhatsApp Strikethrough (~text~)"><s>~S~</s></button>
+                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="mono" title="WhatsApp Monospace (`text`)"><code>`Code`</code></button>
+                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="highlight" title="Highlight (==text==)">==Mark==</button>
+                        <span class="doc-sep" aria-hidden="true"></span>
+                        <button type="button" class="doc-btn" data-wa-cmd="bullet" title="Bulleted list (- item)" aria-label="Bulleted list">
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>
+                        </button>
+                        <button type="button" class="doc-btn" data-wa-cmd="numbered" title="Numbered list (1. item)" aria-label="Numbered list">
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
+                        </button>
+                        <button type="button" class="doc-btn" data-wa-cmd="quote" title="Quote (> text)" aria-label="Quote">
+                            <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 7H6a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2H4v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Zm10 0h-4a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2h-1v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Z"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <main class="editor-stage" id="editorStage">
+                    <label for="editor" class="sr-only">Note content (Rich Document)</label>
+                    <div
+                        id="editor"
+                        class="textarea rich-editor is-empty"
+                        contenteditable="true"
+                        role="textbox"
+                        aria-multiline="true"
+                        spellcheck="true"
+                        data-placeholder="Start typing... (Word / Google Docs formatting active, or switch to WhatsApp above)"
+                    ></div>
+                    <div id="waBackdrop" class="editor-backdrop" aria-hidden="true" hidden></div>
+                    <div id="caretMirror" class="editor-backdrop caret-mirror" aria-hidden="true" hidden></div>
+                    <label for="waEditor" class="sr-only">Note content (WhatsApp)</label>
+                    <textarea
+                        id="waEditor"
+                        class="textarea wa-textarea"
+                        placeholder="Write with WhatsApp formatting (*bold*, _italic_, ~strike~, `code`, ==highlight==, - list)..."
+                        spellcheck="true"
+                        hidden
+                    ></textarea>
+                    <div id="dropOverlay" class="drop-overlay" hidden>Drop .txt or .md file to open as a new note</div>
+                    <button type="button" id="exitZenBtn" class="btn btn-secondary btn-sm zen-exit-btn" hidden>Exit Focus</button>
 
                 <div id="editorPreview" class="editor-preview" hidden>
                     <div class="wa-preview-bar">
                         <span class="wa-preview-badge">WhatsApp Preview</span>
                         <div class="wa-preview-actions">
+                            <div id="findingsNav" class="findings-nav" role="group" aria-label="Highlights found" hidden>
+                                <button type="button" id="prevFindingBtn" class="findings-btn" aria-label="Previous highlight" title="Previous highlight">&lsaquo;</button>
+                                <span id="findingsCount" aria-live="polite"></span>
+                                <button type="button" id="nextFindingBtn" class="findings-btn" aria-label="Next highlight" title="Next highlight">&rsaquo;</button>
+                            </div>
+                            <button type="button" id="highlightsBtn" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="highlightsPanel">Highlights</button>
+                            <button type="button" id="customizePreviewBtn" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="previewStylePanel">Customize</button>
                             <button type="button" id="copyWhatsAppBtn" class="btn btn-secondary btn-sm">Copy for WhatsApp</button>
                             <button type="button" id="exitPreviewBtn" class="btn btn-sm">Edit</button>
                         </div>
+                    </div>
+                    <div id="highlightsPanel" class="wa-style-panel" role="group" aria-label="Highlights" hidden>
+                        <label class="form-field">
+                            <span>Words to spot, separated by commas</span>
+                            <input type="text" class="input" data-highlight-words placeholder="e.g. urgent, deadline, বাজার" maxlength="1000" autocomplete="off">
+                        </label>
+                        <div class="wa-style-colors highlight-kinds" data-highlight-kinds></div>
+                        <div class="wa-style-row">
+                            <p class="wa-style-note">To highlight your own text, select it in the editor and press the marker button. Highlights are not copied to WhatsApp.</p>
+                            <button type="button" class="text-link-btn" data-highlight-reset>Reset</button>
+                        </div>
+                    </div>
+                    <div id="previewStylePanel" class="wa-style-panel" role="group" aria-label="Customize preview" hidden>
+                        <div class="wa-style-presets" data-preview-presets role="group" aria-label="Color styles"></div>
+                        <div class="wa-style-colors" data-preview-colors></div>
+                        <div class="wa-style-row">
+                            <label class="wa-style-select">
+                                <span>Size</span>
+                                <select class="input" data-preview-size>
+                                    <option value="sm">Small</option>
+                                    <option value="md">Normal</option>
+                                    <option value="lg">Large</option>
+                                    <option value="xl">Extra large</option>
+                                </select>
+                            </label>
+                            <label class="wa-style-select">
+                                <span>Show as</span>
+                                <select class="input" data-preview-side>
+                                    <option value="sent">Sent</option>
+                                    <option value="received">Received</option>
+                                </select>
+                            </label>
+                            <button type="button" class="text-link-btn" data-preview-reset>Reset</button>
+                        </div>
+                        <p class="wa-style-note">Colors and size are only for this preview. WhatsApp keeps the bold, italic and strikethrough, but uses its own colors.</p>
                     </div>
                     <div class="wa-chat-canvas">
                         <div class="wa-bubble">
@@ -280,33 +468,47 @@
                     aria-label="Text formatting"
                     hidden
                 >
-                    <button type="button" class="format-btn" data-format="bold" title="Bold (*text*)">
+                    <button type="button" class="format-btn" data-format="bold" title="Bold (Ctrl+B)">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/>
                             <path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/>
                         </svg>
                     </button>
-                    <button type="button" class="format-btn" data-format="italic" title="Italic (_text_)">
+                    <button type="button" class="format-btn" data-format="italic" title="Italic (Ctrl+I)">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <line x1="19" y1="4" x2="10" y2="4"/>
                             <line x1="14" y1="20" x2="5" y2="20"/>
                             <line x1="15" y1="4" x2="9" y2="20"/>
                         </svg>
                     </button>
-                    <button type="button" class="format-btn" data-format="strike" title="Strikethrough (~text~)">
+                    <button type="button" class="format-btn format-btn-text" data-format="underline" data-only-mode="doc" title="Underline (Ctrl+U)"><u>U</u></button>
+                    <button type="button" class="format-btn" data-format="strike" title="Strikethrough">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M16 4H9a3 3 0 0 0-2.83 4"/>
                             <path d="M14 12a4 4 0 0 1 0 8H6"/>
                             <line x1="4" y1="12" x2="20" y2="12"/>
                         </svg>
                     </button>
-                    <button type="button" class="format-btn" data-format="mono" title="Monospace (`text`)">
+                    <button type="button" class="format-btn" data-format="highlight" title="Highlight" aria-label="Highlight">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 11l-4 4v3h3l4-4"/>
+                            <path d="M9 11l7-7 5 5-7 7z"/>
+                            <line x1="3" y1="22" x2="21" y2="22"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="format-btn" data-format="mono" data-only-mode="whatsapp" title="Monospace (`text`)" hidden>
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="8 7 3 12 8 17"/>
                             <polyline points="16 7 21 12 16 17"/>
                         </svg>
                     </button>
-                    <button type="button" class="format-btn" data-format="numbered" title="Numbered list (1. item)">
+                    <button type="button" class="format-btn" data-format="link" data-only-mode="doc" title="Insert link" aria-label="Insert link">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="format-btn" data-format="numbered" title="Numbered list">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <line x1="10" y1="6" x2="21" y2="6"/>
                             <line x1="10" y1="12" x2="21" y2="12"/>
@@ -316,7 +518,7 @@
                             <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>
                         </svg>
                     </button>
-                    <button type="button" class="format-btn" data-format="bullet" title="Bulleted list (- item)">
+                    <button type="button" class="format-btn" data-format="bullet" title="Bulleted list">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <line x1="9" y1="6" x2="20" y2="6"/>
                             <line x1="9" y1="12" x2="20" y2="12"/>
@@ -326,10 +528,13 @@
                             <circle cx="4.5" cy="18" r="1" fill="currentColor"/>
                         </svg>
                     </button>
-                    <button type="button" class="format-btn" data-format="quote" title="Quote (> text)">
+                    <button type="button" class="format-btn" data-format="quote" data-only-mode="whatsapp" title="Quote (> text)" hidden>
                         <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <path d="M10 7H6a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2H4v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Zm10 0h-4a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2h-1v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Z"/>
                         </svg>
+                    </button>
+                    <button type="button" class="format-btn" data-format="clear" data-only-mode="doc" title="Clear formatting" aria-label="Clear formatting">
+                        <span style="font-size:0.78rem;font-weight:700;">T<sub>x</sub></span>
                     </button>
 
                     <span class="pill-divider" aria-hidden="true"></span>
@@ -358,7 +563,8 @@
                         +Task
                     </button>
                 </div>
-            </main>
+                </main>
+            </div>
 
             <aside id="tasksDrawer" class="tasks-drawer" aria-label="To-Do list and reminders" hidden>
                 <div class="tasks-header">
@@ -668,8 +874,8 @@
     <!-- Command Palette (Ctrl+K) -->
     <div id="commandDialog" class="modal-dialog command-dialog" role="dialog" aria-modal="true" aria-label="Command Palette" hidden>
         <label for="commandInput" class="sr-only">Search commands or notes</label>
-        <input type="search" id="commandInput" class="input" placeholder="Type a command or search notes..." autocomplete="off">
-        <ul id="commandList" class="command-list"></ul>
+        <input type="search" id="commandInput" class="input" placeholder="Type a command or search notes..." autocomplete="off" role="combobox" aria-expanded="true" aria-controls="commandList">
+        <ul id="commandList" class="command-list" role="listbox" aria-label="Commands and notes"></ul>
     </div>
 
     <!-- Editor Settings Dialog -->

@@ -1,18 +1,22 @@
+import { createRangeForOffsets, indexEditorText, offsetOfPoint, replaceRangeText } from './editor-index.js';
+import { replaceEditorText } from './editor-text.js';
 import { buildSearchRegex, findMatches, replaceAllLiteral } from './text-utils.js';
 
 /**
- * Create and bind the Search & Replace dialog controller.
+ * Create and bind Search & Replace supporting both Rich Document and WhatsApp textarea modes.
  * @param {object} params
- * @param {HTMLTextAreaElement} params.editor
- * @param {HTMLElement} params.backdrop
+ * @param {() => HTMLElement} params.getEditor
+ * @param {HTMLElement} [params.backdrop]
  * @param {object} params.elements
  * @param {() => void} params.onContentChange
  * @param {() => void} params.onCursorChange
  */
-export function createSearchController({ editor, backdrop, elements, onContentChange, onCursorChange }) {
+export function createSearchController({ getEditor, backdrop, elements, onContentChange, onCursorChange }) {
     const state = {
         matches: [],
+        segments: [],
         currentMatchIndex: -1,
+        replacing: false,
         drag: {
             active: false,
             pointerId: null,
@@ -20,6 +24,14 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
             offsetY: 0,
         },
     };
+
+    function activeEditor() {
+        return getEditor();
+    }
+
+    function isTextarea(el) {
+        return Boolean(el && el.tagName === 'TEXTAREA');
+    }
 
     function getOptions() {
         return {
@@ -29,42 +41,69 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
     }
 
     function syncBackdropScroll() {
-        backdrop.scrollTop = editor.scrollTop;
-        backdrop.scrollLeft = editor.scrollLeft;
+        const el = activeEditor();
+        if (!backdrop || !isTextarea(el)) return;
+        backdrop.scrollTop = el.scrollTop;
+        backdrop.scrollLeft = el.scrollLeft;
     }
 
-    function renderBackdropHighlights() {
+    function clearHighlights() {
+        if (typeof CSS !== 'undefined' && CSS.highlights) {
+            CSS.highlights.delete('search-matches');
+            CSS.highlights.delete('search-current');
+        }
+        if (backdrop) backdrop.textContent = '';
+    }
+
+    function renderHighlights() {
+        const el = activeEditor();
         if (elements.dialog.hidden || !elements.searchInput.value || state.matches.length === 0) {
-            backdrop.textContent = '';
+            clearHighlights();
             return null;
         }
 
-        const text = editor.value;
-        const fragment = document.createDocumentFragment();
-        let cursor = 0;
-        let activeMarkEl = null;
+        if (isTextarea(el) && backdrop) {
+            const text = el.value;
+            const fragment = document.createDocumentFragment();
+            let cursor = 0;
+            let activeMarkEl = null;
 
-        state.matches.forEach((match, index) => {
-            if (match.start > cursor) {
-                fragment.appendChild(document.createTextNode(text.slice(cursor, match.start)));
-            }
-            const mark = document.createElement('mark');
-            mark.textContent = text.slice(match.start, match.end);
-            if (index === state.currentMatchIndex) {
-                mark.className = 'match-current';
-                activeMarkEl = mark;
-            }
-            fragment.appendChild(mark);
-            cursor = match.end;
-        });
+            state.matches.forEach((match, index) => {
+                if (match.start > cursor) {
+                    fragment.appendChild(document.createTextNode(text.slice(cursor, match.start)));
+                }
+                const mark = document.createElement('mark');
+                mark.textContent = text.slice(match.start, match.end);
+                if (index === state.currentMatchIndex) {
+                    mark.className = 'match-current';
+                    activeMarkEl = mark;
+                }
+                fragment.appendChild(mark);
+                cursor = match.end;
+            });
 
-        if (cursor < text.length) {
-            fragment.appendChild(document.createTextNode(text.slice(cursor)));
+            if (cursor < text.length) {
+                fragment.appendChild(document.createTextNode(text.slice(cursor)));
+            }
+
+            backdrop.replaceChildren(fragment);
+            syncBackdropScroll();
+            return activeMarkEl;
         }
 
-        backdrop.replaceChildren(fragment);
-        syncBackdropScroll();
-        return activeMarkEl;
+        if (typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined') {
+            const allRanges = [];
+            const currentRanges = [];
+            state.matches.forEach((m, idx) => {
+                const r = createRangeForOffsets(state.segments, m.start, m.end);
+                if (!r) return;
+                if (idx === state.currentMatchIndex) currentRanges.push(r);
+                else allRanges.push(r);
+            });
+            CSS.highlights.set('search-matches', new Highlight(...allRanges));
+            CSS.highlights.set('search-current', new Highlight(...currentRanges));
+        }
+        return null;
     }
 
     function updateMatchInfo() {
@@ -81,35 +120,83 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
         elements.matchInfo.textContent = `${current} of ${state.matches.length}`;
     }
 
-    function scrollToActiveMark(markEl) {
-        if (!markEl) return;
-        editor.scrollTop = Math.max(0, markEl.offsetTop - editor.clientHeight / 3);
-        syncBackdropScroll();
+    function scrollRangeIntoView(el, range) {
+        if (!range) return;
+        const rect = range.getBoundingClientRect();
+        const editorRect = el.getBoundingClientRect();
+        if (rect.height > 0 && (rect.top < editorRect.top + 16 || rect.bottom > editorRect.bottom - 16)) {
+            el.scrollTop += rect.top - editorRect.top - el.clientHeight / 3;
+        }
     }
 
     function refreshMatches(preserveIndex = true) {
-        state.matches = findMatches(editor.value, elements.searchInput.value, getOptions());
+        const el = activeEditor();
+        if (isTextarea(el)) {
+            state.segments = [];
+            state.matches = findMatches(el.value, elements.searchInput.value, getOptions());
+        } else {
+            const indexed = indexEditorText(el);
+            state.segments = indexed.segments;
+            state.matches = findMatches(indexed.text, elements.searchInput.value, getOptions());
+        }
+
         if (!preserveIndex || state.matches.length === 0) {
             state.currentMatchIndex = -1;
         } else if (state.currentMatchIndex >= state.matches.length) {
             state.currentMatchIndex = state.matches.length - 1;
         }
         updateMatchInfo();
-        return renderBackdropHighlights();
+        return renderHighlights();
     }
 
     function goToMatch(index) {
         if (state.matches.length === 0) return;
 
+        const el = activeEditor();
         const count = state.matches.length;
         state.currentMatchIndex = ((index % count) + count) % count;
         const match = state.matches[state.currentMatchIndex];
 
-        editor.setSelectionRange(match.start, match.end);
+        if (isTextarea(el)) {
+            el.setSelectionRange(match.start, match.end);
+            updateMatchInfo();
+            const activeMarkEl = renderHighlights();
+            if (activeMarkEl) {
+                el.scrollTop = Math.max(0, activeMarkEl.offsetTop - el.clientHeight / 3);
+                syncBackdropScroll();
+            }
+            onCursorChange();
+            return;
+        }
+
+        const range = createRangeForOffsets(state.segments, match.start, match.end);
+        if (range) {
+            const sel = window.getSelection();
+            if (sel) {
+                sel.removeAllRanges();
+                sel.addRange(range);
+            }
+            scrollRangeIntoView(el, range);
+        }
         updateMatchInfo();
-        const activeMarkEl = renderBackdropHighlights();
-        scrollToActiveMark(activeMarkEl);
+        renderHighlights();
         onCursorChange();
+    }
+
+    function getSelectionOffsets(el) {
+        if (isTextarea(el)) {
+            return { start: el.selectionStart, end: el.selectionEnd };
+        }
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
+            return { start: 0, end: 0 };
+        }
+        const range = sel.getRangeAt(0);
+        const indexed = indexEditorText(el);
+        return {
+            start: offsetOfPoint(indexed, range.startContainer, range.startOffset),
+            end: offsetOfPoint(indexed, range.endContainer, range.endOffset),
+        };
     }
 
     function findNext() {
@@ -118,14 +205,12 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
             refreshMatches(false);
             if (state.matches.length === 0) return;
         }
-
         if (state.currentMatchIndex >= 0) {
             goToMatch(state.currentMatchIndex + 1);
             return;
         }
-
-        const cursorPos = editor.selectionEnd;
-        const nextIndex = state.matches.findIndex((m) => m.start >= cursorPos);
+        const { end } = getSelectionOffsets(activeEditor());
+        const nextIndex = state.matches.findIndex((m) => m.start >= end);
         goToMatch(nextIndex >= 0 ? nextIndex : 0);
     }
 
@@ -135,16 +220,14 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
             refreshMatches(false);
             if (state.matches.length === 0) return;
         }
-
         if (state.currentMatchIndex >= 0) {
             goToMatch(state.currentMatchIndex - 1);
             return;
         }
-
-        const cursorPos = editor.selectionStart;
+        const { start } = getSelectionOffsets(activeEditor());
         let prevIndex = -1;
         for (let i = state.matches.length - 1; i >= 0; i -= 1) {
-            if (state.matches[i].start < cursorPos) {
+            if (state.matches[i].start < start) {
                 prevIndex = i;
                 break;
             }
@@ -159,59 +242,106 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
             refreshMatches(false);
             return;
         }
-
         const singleRegex = buildSearchRegex(term, { ...getOptions(), global: false });
         if (!singleRegex) return;
 
-        const selStart = editor.selectionStart;
-        const selEnd = editor.selectionEnd;
-        const selected = editor.value.slice(selStart, selEnd);
-        const selectedMatches = selected.match(singleRegex);
+        const el = activeEditor();
+        const replacement = elements.replaceInput.value;
 
-        let target = null;
-        if (selectedMatches && selectedMatches[0].length === selected.length) {
-            target = { start: selStart, end: selEnd };
-        } else if (state.currentMatchIndex >= 0 && state.matches[state.currentMatchIndex]) {
-            target = state.matches[state.currentMatchIndex];
-        } else {
+        if (isTextarea(el)) {
+            const selStart = el.selectionStart;
+            const selEnd = el.selectionEnd;
+            const selected = el.value.slice(selStart, selEnd);
+            const selectedMatches = selected.match(singleRegex);
+            let target = null;
+            if (selectedMatches && selectedMatches[0].length === selected.length) {
+                target = { start: selStart, end: selEnd };
+            } else if (state.currentMatchIndex >= 0 && state.matches[state.currentMatchIndex]) {
+                target = state.matches[state.currentMatchIndex];
+            } else {
+                findNext();
+                return;
+            }
+            const scrollTop = el.scrollTop;
+            const newCursor = target.start + replacement.length;
+            replaceEditorText(el, el.value.slice(0, target.start) + replacement + el.value.slice(target.end));
+            el.setSelectionRange(newCursor, newCursor);
+            el.scrollTop = scrollTop;
+            onContentChange();
+            state.matches = findMatches(el.value, term, getOptions());
+            if (state.matches.length === 0) {
+                state.currentMatchIndex = -1;
+                updateMatchInfo();
+                renderHighlights();
+                return;
+            }
+            const nextIndex = state.matches.findIndex((m) => m.start >= newCursor);
+            goToMatch(nextIndex >= 0 ? nextIndex : 0);
+            return;
+        }
+
+        let targetIndex = state.currentMatchIndex;
+        const { start: selStart, end: selEnd } = getSelectionOffsets(el);
+        const idxBySel = state.matches.findIndex((m) => m.start === selStart && m.end === selEnd);
+        if (idxBySel >= 0) targetIndex = idxBySel;
+        if (targetIndex < 0 || !state.matches[targetIndex]) {
             findNext();
             return;
         }
+        const target = state.matches[targetIndex];
+        const range = createRangeForOffsets(state.segments, target.start, target.end);
+        if (!range) return;
 
-        const replacement = elements.replaceInput.value;
-        const scrollTop = editor.scrollTop;
-        const newCursor = target.start + replacement.length;
-
-        editor.setRangeText(replacement, target.start, target.end, 'end');
-        editor.setSelectionRange(newCursor, newCursor);
-        editor.scrollTop = scrollTop;
+        const scrollTop = el.scrollTop;
+        replaceRangeText(el, range, replacement);
+        el.scrollTop = scrollTop;
 
         onContentChange();
-        state.matches = findMatches(editor.value, term, getOptions());
+        refreshMatches(false);
 
-        if (state.matches.length === 0) {
-            state.currentMatchIndex = -1;
-            updateMatchInfo();
-            renderBackdropHighlights();
-            return;
+        if (state.matches.length > 0) {
+            const after = target.start + replacement.length;
+            const nextIndex = state.matches.findIndex((m) => m.start >= after);
+            goToMatch(nextIndex >= 0 ? nextIndex : 0);
         }
-
-        const nextIndex = state.matches.findIndex((m) => m.start >= newCursor);
-        goToMatch(nextIndex >= 0 ? nextIndex : 0);
     }
 
     function replaceAll() {
-        const regex = buildSearchRegex(elements.searchInput.value, { ...getOptions(), global: true });
+        const term = elements.searchInput.value;
+        const regex = buildSearchRegex(term, { ...getOptions(), global: true });
         if (!regex) return;
 
+        const el = activeEditor();
         const replacement = elements.replaceInput.value;
-        const original = editor.value;
-        const updated = replaceAllLiteral(original, regex, replacement);
-        if (updated === original) return;
 
-        const scrollTop = editor.scrollTop;
-        editor.value = updated;
-        editor.scrollTop = scrollTop;
+        if (isTextarea(el)) {
+            const original = el.value;
+            const updated = replaceAllLiteral(original, regex, replacement);
+            if (updated === original) return;
+            const scrollTop = el.scrollTop;
+            replaceEditorText(el, updated);
+            el.scrollTop = scrollTop;
+            onContentChange();
+            refreshMatches(false);
+            return;
+        }
+
+        refreshMatches(false);
+        if (state.matches.length === 0) return;
+
+        const scrollTop = el.scrollTop;
+        // Last to first, so the positions of the remaining matches stay valid
+        const matches = [...state.matches];
+        state.replacing = true;
+        try {
+            for (const m of matches.reverse()) {
+                const range = createRangeForOffsets(indexEditorText(el).segments, m.start, m.end);
+                if (range) replaceRangeText(el, range, replacement);
+            }
+        } finally {
+            state.replacing = false;
+        }
+        el.scrollTop = scrollTop;
 
         onContentChange();
         refreshMatches(false);
@@ -264,12 +394,20 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
             state.drag.pointerId = null;
         };
 
-        elements.header.addEventListener('pointerup', endDrag);
         elements.header.addEventListener('pointercancel', endDrag);
+        elements.header.addEventListener('pointerup', endDrag);
     }
 
     function open(focusReplace = false) {
-        const selectedText = editor.value.slice(editor.selectionStart, editor.selectionEnd);
+        const el = activeEditor();
+        let selectedText = '';
+        if (isTextarea(el)) {
+            selectedText = el.value.slice(el.selectionStart, el.selectionEnd);
+        } else {
+            const sel = window.getSelection();
+            selectedText = sel && sel.rangeCount > 0 && el.contains(sel.anchorNode) ? sel.toString() : '';
+        }
+
         elements.dialog.hidden = false;
         clampToViewport();
 
@@ -287,9 +425,10 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
         if (elements.dialog.hidden) return;
         elements.dialog.hidden = true;
         state.matches = [];
+        state.segments = [];
         state.currentMatchIndex = -1;
-        backdrop.textContent = '';
-        editor.focus();
+        clearHighlights();
+        activeEditor().focus();
     }
 
     function bindEvents() {
@@ -297,8 +436,17 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
         elements.searchInput.addEventListener('input', () => {
             refreshMatches(false);
             if (state.matches.length > 0) {
-                const firstMark = backdrop.querySelector('mark');
-                if (firstMark) scrollToActiveMark(firstMark);
+                const el = activeEditor();
+                if (isTextarea(el) && backdrop) {
+                    const firstMark = backdrop.querySelector('mark');
+                    if (firstMark) {
+                        el.scrollTop = Math.max(0, firstMark.offsetTop - el.clientHeight / 3);
+                        syncBackdropScroll();
+                    }
+                } else {
+                    const r = createRangeForOffsets(state.segments, state.matches[0].start, state.matches[0].end);
+                    scrollRangeIntoView(el, r);
+                }
             }
         });
         elements.matchCase.addEventListener('change', () => refreshMatches(false));
@@ -331,9 +479,10 @@ export function createSearchController({ editor, backdrop, elements, onContentCh
     return {
         open,
         close,
+        isReplacing: () => state.replacing,
         isOpen: () => !elements.dialog.hidden,
         refresh: () => refreshMatches(false),
-        renderHighlights: renderBackdropHighlights,
+        renderHighlights,
         syncScroll: syncBackdropScroll,
         clampToViewport,
     };

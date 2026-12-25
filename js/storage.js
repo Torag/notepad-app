@@ -4,6 +4,8 @@ export const STORAGE_KEYS = Object.freeze({
     TAGS: 'notepad.tags.v1',
     TODOS: 'notepad.todos.v1',
     PREFS: 'notepad.prefs.v1',
+    FORMAT_MODE: 'notepad.formatMode.v1',
+    PREVIEW_STYLE: 'notepad.previewStyle.v1',
     TEMPLATES: 'notepad.templates.v1',
     THEME: 'notepad.theme.v1',
     SIDEBAR: 'notepad.sidebar.v1',

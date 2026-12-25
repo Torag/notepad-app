@@ -10,9 +10,26 @@ import { createNotesStore } from './notes-store.js';
 import { createTodosStore } from './todos-store.js';
 import { createTemplatesStore } from './templates-store.js';
 import { createTagsStore } from './tags-store.js';
+import { highlightFindings, stripHighlightMarkers } from './highlights.js';
+import { createPreviewStyler } from './preview-style.js';
 import { createSearchController } from './search-dialog.js';
 import { createNeonSyncManager } from './neon-sync.js';
-import { applyWhatsAppFormat, handleListEnter, renderWhatsAppPreview } from './whatsapp-format.js';
+import { renderWhatsAppPreview, applyWhatsAppFormat, handleListEnter } from './whatsapp-format.js';
+import { replaceEditorText } from './editor-text.js';
+import { createRangeForOffsets, indexEditorText, offsetOfPoint, replaceRangeText } from './editor-index.js';
+import {
+    RICH_DOC_PREFIX,
+    contentToEditorHtml,
+    editorHtmlToStoredContent,
+    isRichContent,
+    plainTextToRichHtml,
+    richToPlainText,
+    richToWhatsApp,
+    richToWordDocHtml,
+    sanitizePastedHtml,
+    whatsAppToRichHtml,
+} from './rich-format.js';
+import { closeModal, openModal } from './modal.js';
 import { createPrefsManager, createVoiceDictation, EDITOR_COLOR_PRESETS } from './tools-ui.js';
 
 const dom = {
@@ -31,9 +48,23 @@ const dom = {
     notesList: document.getElementById('notesList'),
     noteTitleInput: document.getElementById('noteTitleInput'),
     noteTagSelect: document.getElementById('noteTagSelect'),
+    docToolbar: document.getElementById('docToolbar'),
+    formatModeGroup: document.getElementById('formatModeGroup'),
+    docControls: document.getElementById('docControls'),
+    waControls: document.getElementById('waControls'),
+    docBlockSelect: document.getElementById('docBlockSelect'),
+    docFontSelect: document.getElementById('docFontSelect'),
+    docFontSizeSelect: document.getElementById('docFontSizeSelect'),
+    docTextColorInput: document.getElementById('docTextColorInput'),
+    docTextColorBar: document.getElementById('docTextColorBar'),
+    docHighlightColorInput: document.getElementById('docHighlightColorInput'),
+    docHighlightColorBar: document.getElementById('docHighlightColorBar'),
+    docLinkBtn: document.getElementById('docLinkBtn'),
+    docClearFormatBtn: document.getElementById('docClearFormatBtn'),
     editorStage: document.getElementById('editorStage'),
     editor: document.getElementById('editor'),
-    backdrop: document.getElementById('editorBackdrop'),
+    waEditor: document.getElementById('waEditor'),
+    waBackdrop: document.getElementById('waBackdrop'),
     caretMirror: document.getElementById('caretMirror'),
     dropOverlay: document.getElementById('dropOverlay'),
     exitZenBtn: document.getElementById('exitZenBtn'),
@@ -175,6 +206,14 @@ const todosStore = createTodosStore();
 const templatesStore = createTemplatesStore();
 const tagsStore = createTagsStore();
 const prefs = createPrefsManager();
+const previewStyler = createPreviewStyler({
+    preview: dom.editorPreview,
+    toggleBtn: document.getElementById('customizePreviewBtn'),
+    panel: document.getElementById('previewStylePanel'),
+    highlightsBtn: document.getElementById('highlightsBtn'),
+    highlightsPanel: document.getElementById('highlightsPanel'),
+    onHighlightsChange: () => refreshPreview(),
+});
 
 let saveTimer = null;
 let autoSyncTimer = null;
@@ -186,8 +225,19 @@ let activeReminderId = null;
 let editingTodoId = null;
 let activeToolDialog = null;
 let lastAiTasks = [];
+let commandItems = [];
+let commandIndex = 0;
+let storageFailed = false;
+let findingIndex = -1;
 let emptyTrashArmed = false;
 let emptyTrashTimer = null;
+let savedEditorRange = null;
+let changingCase = false;
+let formatMode = storageGet(STORAGE_KEYS.FORMAT_MODE) === 'whatsapp' ? 'whatsapp' : 'doc';
+
+function getActiveEditorElement() {
+    return formatMode === 'whatsapp' ? dom.waEditor : dom.editor;
+}
 
 function isCompactViewport() {
     return window.innerWidth <= 820;
@@ -196,6 +246,7 @@ function isCompactViewport() {
 function applyTheme(theme) {
     const normalized = theme === 'dark' || theme === 'cmd' ? theme : 'light';
     document.documentElement.setAttribute('data-theme', normalized);
+    previewStyler.render();
     dom.darkModeBtn.setAttribute('aria-pressed', String(normalized !== 'light'));
     dom.moonIcon.hidden = normalized !== 'light';
     dom.sunIcon.hidden = normalized !== 'dark';
@@ -236,13 +287,126 @@ function setSidebarOpen(open, persist = true) {
     }
 }
 
+function getEditorTextBeforeCursor() {
+    if (formatMode === 'whatsapp') {
+        return dom.waEditor.value.slice(0, dom.waEditor.selectionStart);
+    }
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !dom.editor.contains(sel.anchorNode)) {
+        return getEditorPlainText();
+    }
+    const range = sel.getRangeAt(0);
+    const indexed = indexEditorText(dom.editor);
+    return indexed.text.slice(0, offsetOfPoint(indexed, range.startContainer, range.startOffset));
+}
+
+function getEditorPlainText() {
+    if (formatMode === 'whatsapp') {
+        return dom.waEditor.value;
+    }
+    return richToPlainText(getEditorStoredContent());
+}
+
+function getEditorStoredContent() {
+    if (formatMode === 'whatsapp') {
+        return dom.waEditor.value;
+    }
+    return editorHtmlToStoredContent(dom.editor.innerHTML);
+}
+
+function updateEmptyEditorState() {
+    const hasMedia = Boolean(dom.editor.querySelector('hr'));
+    const plain = (dom.editor.innerText || '').replace(/\n$/, '');
+    dom.editor.classList.toggle('is-empty', !hasMedia && plain.length === 0);
+}
+
+function applyFormatModeUI() {
+    const isWa = formatMode === 'whatsapp';
+    for (const btn of dom.formatModeGroup.querySelectorAll('[data-format-mode]')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.formatMode === formatMode));
+    }
+    dom.docControls.hidden = isWa;
+    dom.waControls.hidden = !isWa;
+    dom.editor.hidden = isWa;
+    dom.waEditor.hidden = !isWa;
+    dom.waBackdrop.hidden = !isWa;
+    if (dom.formatPill) {
+        for (const item of dom.formatPill.querySelectorAll('[data-only-mode]')) {
+            item.hidden = item.dataset.onlyMode !== formatMode;
+        }
+    }
+}
+
+function setFormatMode(nextMode, { convert = true, save = true, focus = false } = {}) {
+    const normalized = nextMode === 'whatsapp' ? 'whatsapp' : 'doc';
+    if (normalized !== formatMode) {
+        if (convert) {
+            if (normalized === 'whatsapp') {
+                const stored = editorHtmlToStoredContent(dom.editor.innerHTML);
+                dom.waEditor.value = richToWhatsApp(stored);
+            } else {
+                dom.editor.innerHTML = whatsAppToRichHtml(dom.waEditor.value);
+                savedEditorRange = null;
+                updateEmptyEditorState();
+            }
+        }
+        formatMode = normalized;
+        storageSet(STORAGE_KEYS.FORMAT_MODE, formatMode);
+    }
+    applyFormatModeUI();
+    hideFormatPill();
+    updateStats();
+    updateToolbarState();
+    if (search.isOpen()) search.refresh();
+    if (isPreviewMode) refreshPreview();
+    if (save) persistActiveContent();
+    if (focus) getActiveEditorElement().focus();
+}
+
+function setEditorStoredContent(content) {
+    if (isRichContent(content) && formatMode !== 'doc') {
+        setFormatMode('doc', { convert: false, save: false });
+    }
+    if (formatMode === 'whatsapp') {
+        dom.waEditor.value = content || '';
+    } else {
+        dom.editor.innerHTML = contentToEditorHtml(content);
+        savedEditorRange = null;
+        updateEmptyEditorState();
+    }
+}
+
+function saveEditorSelection() {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && dom.editor.contains(sel.anchorNode)) {
+        savedEditorRange = sel.getRangeAt(0).cloneRange();
+    }
+}
+
+function restoreEditorSelection() {
+    dom.editor.focus({ preventScroll: true });
+    if (!savedEditorRange) return false;
+    const sel = window.getSelection();
+    if (!sel) return false;
+    try {
+        sel.removeAllRanges();
+        sel.addRange(savedEditorRange);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 function updateCursorPosition() {
-    const { line, column } = getCursorPosition(dom.editor.value, dom.editor.selectionStart);
+    const before = getEditorTextBeforeCursor();
+    const { line, column } = getCursorPosition(before, before.length);
     dom.cursorPos.textContent = `Ln ${line}, Col ${column}`;
 }
 
 function updateStats() {
-    const { words, characters, lines } = computeStats(dom.editor.value);
+    updateEmptyEditorState();
+    const plain = getEditorPlainText();
+    const { words, characters, lines } = computeStats(plain);
     dom.wordCount.textContent = `Words: ${words}`;
     dom.charCount.textContent = `Characters: ${characters}`;
     dom.lineCount.textContent = `Lines: ${lines}`;
@@ -521,10 +685,11 @@ function loadActiveNoteIntoEditor() {
     if (!active) return;
     dom.noteTitleInput.value = active.title;
     dom.noteTagSelect.value = active.tag && tagsStore.getTags().some((t) => t.id === active.tag) ? active.tag : '';
-    dom.editor.value = active.content;
-    dom.editor.scrollTop = 0;
+    setEditorStoredContent(active.content);
+    getActiveEditorElement().scrollTop = 0;
     hideFormatPill();
     updateStats();
+    updateToolbarState();
     renderNotesList();
     if (isPreviewMode) {
         refreshPreview();
@@ -532,6 +697,31 @@ function loadActiveNoteIntoEditor() {
     if (search.isOpen()) {
         search.refresh();
     }
+}
+
+/** Redraw after a sync or a change in another tab, without disturbing someone who is typing. */
+function refreshAfterExternalChange(message) {
+    const active = store.getActiveNote();
+    for (const n of store.getNotes()) {
+        if (n.tag) tagsStore.ensureTagExists(n.tag);
+    }
+    renderTagSelectors();
+    renderNotesList();
+    if (document.activeElement !== dom.noteTitleInput || dom.noteTitleInput.value.trim() !== active.title) {
+        dom.noteTitleInput.value = active.title;
+    }
+    if (getEditorStoredContent() !== active.content) {
+        const el = getActiveEditorElement();
+        const scrollTop = el.scrollTop;
+        setEditorStoredContent(active.content);
+        getActiveEditorElement().scrollTop = scrollTop;
+        hideFormatPill();
+        updateStats();
+        updateToolbarState();
+        if (isPreviewMode) refreshPreview();
+        if (search.isOpen()) search.refresh();
+    }
+    if (message) dom.saveStatus.textContent = message;
 }
 
 function setPillCaseMenuOpen(open) {
@@ -548,30 +738,48 @@ function hideFormatPill() {
 }
 
 function updateFormatPillPosition() {
-    if (!dom.formatPill || !dom.caretMirror || isPreviewMode) {
-        hideFormatPill();
-        return;
-    }
-    const start = dom.editor.selectionStart;
-    const end = dom.editor.selectionEnd;
-    if (start === end || document.activeElement !== dom.editor) {
+    if (!dom.formatPill || isPreviewMode) {
         hideFormatPill();
         return;
     }
 
-    const text = dom.editor.value;
-    const marker = document.createElement('span');
-    marker.textContent = text.slice(start, end) || '\u200b';
-    dom.caretMirror.replaceChildren(
-        document.createTextNode(text.slice(0, start)),
-        marker,
-        document.createTextNode(text.slice(end))
-    );
-    dom.caretMirror.scrollTop = dom.editor.scrollTop;
+    let markerRect = null;
+    if (formatMode === 'whatsapp') {
+        if (!dom.caretMirror) {
+            hideFormatPill();
+            return;
+        }
+        const start = dom.waEditor.selectionStart;
+        const end = dom.waEditor.selectionEnd;
+        if (start === end || document.activeElement !== dom.waEditor) {
+            hideFormatPill();
+            return;
+        }
+        const text = dom.waEditor.value;
+        const marker = document.createElement('span');
+        marker.textContent = text.slice(start, end) || '\u200b';
+        dom.caretMirror.replaceChildren(
+            document.createTextNode(text.slice(0, start)),
+            marker,
+            document.createTextNode(text.slice(end))
+        );
+        dom.caretMirror.scrollTop = dom.waEditor.scrollTop;
+        markerRect = marker.getBoundingClientRect();
+    } else {
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !dom.editor.contains(sel.anchorNode)) {
+            hideFormatPill();
+            return;
+        }
+        markerRect = sel.getRangeAt(0).getBoundingClientRect();
+    }
+
+    if (!markerRect || (markerRect.width === 0 && markerRect.height === 0)) {
+        hideFormatPill();
+        return;
+    }
 
     const stageRect = dom.editorStage.getBoundingClientRect();
-    const markerRect = marker.getBoundingClientRect();
-
     dom.formatPill.hidden = false;
     const pillRect = dom.formatPill.getBoundingClientRect();
 
@@ -593,16 +801,131 @@ function updateFormatPillPosition() {
     dom.formatPill.style.top = `${Math.round(top)}px`;
 }
 
-function applyFormat(format) {
-    const start = dom.editor.selectionStart;
-    const end = dom.editor.selectionEnd;
-    const scrollTop = dom.editor.scrollTop;
-    const result = applyWhatsAppFormat(dom.editor.value, start, end, format);
+function execDocCommand(command, value = null) {
+    restoreEditorSelection();
+    try {
+        document.execCommand('styleWithCSS', false, true);
+    } catch {
+        // Ignore in browsers that reject styleWithCSS
+    }
+    document.execCommand(command, false, value);
+    saveEditorSelection();
+    updateStats();
+    updateToolbarState();
+    scheduleSave();
+    if (isPreviewMode) refreshPreview();
+    if (search.isOpen()) search.refresh();
+}
 
-    dom.editor.value = result.text;
-    dom.editor.focus();
-    dom.editor.setSelectionRange(result.selectionStart, result.selectionEnd);
-    dom.editor.scrollTop = scrollTop;
+function applyInlineFontSize(sizePx) {
+    if (!sizePx) return;
+    restoreEditorSelection();
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !dom.editor.contains(sel.anchorNode)) return;
+    const range = sel.getRangeAt(0);
+    if (range.collapsed) {
+        const span = document.createElement('span');
+        span.style.fontSize = sizePx;
+        span.appendChild(document.createTextNode('\u200b'));
+        range.insertNode(span);
+        const nextRange = document.createRange();
+        nextRange.setStart(span.firstChild, 1);
+        nextRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(nextRange);
+    } else {
+        const selected = range.toString();
+        // Without CSS the browser marks the text with <font size="7">, which is swapped below
+        document.execCommand('styleWithCSS', false, false);
+        document.execCommand('fontSize', false, '7');
+        for (const fontEl of dom.editor.querySelectorAll('font[size="7"]')) {
+            const span = document.createElement('span');
+            span.style.fontSize = sizePx;
+            while (fontEl.firstChild) span.appendChild(fontEl.firstChild);
+            fontEl.replaceWith(span);
+        }
+        // Fallback if font tag wasn't wrapped
+        if (selected && !dom.editor.innerHTML.includes(`font-size: ${sizePx}`)) {
+            const span = document.createElement('span');
+            span.style.fontSize = sizePx;
+            span.appendChild(range.extractContents());
+            range.insertNode(span);
+        }
+    }
+    saveEditorSelection();
+    updateStats();
+    updateToolbarState();
+    scheduleSave();
+}
+
+function insertLinkPrompt() {
+    restoreEditorSelection();
+    const sel = window.getSelection();
+    const currentText = sel ? sel.toString().trim() : '';
+    const url = window.prompt('Enter link URL (https://... or mailto:...):', 'https://');
+    if (!url) return;
+    const cleanUrl = url.trim();
+    if (!/^(?:https?:\/\/|mailto:)/i.test(cleanUrl)) {
+        dom.saveStatus.textContent = 'URL must start with https://, http://, or mailto:';
+        return;
+    }
+    if (currentText) {
+        execDocCommand('createLink', cleanUrl);
+    } else {
+        const a = document.createElement('a');
+        a.href = cleanUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = cleanUrl;
+        const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        if (range && dom.editor.contains(range.commonAncestorContainer)) {
+            range.insertNode(a);
+            range.setStartAfter(a);
+            range.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range);
+            updateStats();
+            scheduleSave();
+        }
+    }
+}
+
+function updateToolbarState() {
+    if (!dom.docToolbar) return;
+    const inEditor = document.activeElement === dom.editor || Boolean(savedEditorRange);
+    for (const btn of dom.docToolbar.querySelectorAll('[data-doc-cmd]')) {
+        const cmd = btn.dataset.docCmd;
+        if (cmd === 'undo' || cmd === 'redo' || cmd === 'indent' || cmd === 'outdent' || cmd === 'insertHorizontalRule') {
+            continue;
+        }
+        try {
+            btn.setAttribute('aria-pressed', String(inEditor && document.queryCommandState(cmd)));
+        } catch {
+            btn.setAttribute('aria-pressed', 'false');
+        }
+    }
+
+    const sel = window.getSelection();
+    const anchor = sel && sel.rangeCount > 0 && dom.editor.contains(sel.anchorNode)
+        ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
+        : null;
+    if (anchor && dom.docBlockSelect) {
+        const block = anchor.closest('h1, h2, h3, blockquote, pre, p, div');
+        const tag = block && block !== dom.editor ? block.tagName.toLowerCase() : 'p';
+        dom.docBlockSelect.value = ['h1', 'h2', 'h3', 'blockquote', 'pre'].includes(tag) ? tag : 'p';
+    }
+}
+
+function applyWhatsAppSyntax(format) {
+    const start = dom.waEditor.selectionStart;
+    const end = dom.waEditor.selectionEnd;
+    const scrollTop = dom.waEditor.scrollTop;
+    const result = applyWhatsAppFormat(dom.waEditor.value, start, end, format);
+
+    replaceEditorText(dom.waEditor, result.text);
+    dom.waEditor.focus();
+    dom.waEditor.setSelectionRange(result.selectionStart, result.selectionEnd);
+    dom.waEditor.scrollTop = scrollTop;
 
     updateStats();
     scheduleSave();
@@ -611,8 +934,52 @@ function applyFormat(format) {
     updateFormatPillPosition();
 }
 
+function applyFormat(format) {
+    if (formatMode === 'whatsapp') {
+        applyWhatsAppSyntax(format);
+        return;
+    }
+    if (format === 'bold') execDocCommand('bold');
+    else if (format === 'italic') execDocCommand('italic');
+    else if (format === 'underline') execDocCommand('underline');
+    else if (format === 'strike') execDocCommand('strikeThrough');
+    else if (format === 'highlight') execDocCommand('hiliteColor', dom.docHighlightColorInput?.value || '#fef08a');
+    else if (format === 'numbered') execDocCommand('insertOrderedList');
+    else if (format === 'bullet') execDocCommand('insertUnorderedList');
+    else if (format === 'link') insertLinkPrompt();
+    else if (format === 'clear') execDocCommand('removeFormat');
+    updateFormatPillPosition();
+}
+
+function getFindings() {
+    const markerOn = previewStyler.getHighlights().marker;
+    return [...dom.waMessageBody.querySelectorAll('.wa-highlight')].filter(
+        (el) => markerOn || el.dataset.kind !== 'marker'
+    );
+}
+
+function updateFindingsBar() {
+    const count = getFindings().length;
+    document.getElementById('findingsNav').hidden = count === 0;
+    document.getElementById('findingsCount').textContent =
+        findingIndex >= 0 ? `${findingIndex + 1} of ${count}` : `${count} found`;
+}
+
+function goToFinding(step) {
+    const findings = getFindings();
+    if (findings.length === 0) return;
+    if (findingIndex < 0) findingIndex = step > 0 ? 0 : findings.length - 1;
+    else findingIndex = (findingIndex + step + findings.length) % findings.length;
+    findings.forEach((el, i) => el.classList.toggle('current', i === findingIndex));
+    findings[findingIndex].scrollIntoView({ block: 'center' });
+    updateFindingsBar();
+}
+
 function refreshPreview() {
-    renderWhatsAppPreview(dom.waMessageBody, dom.editor.value);
+    renderWhatsAppPreview(dom.waMessageBody, richToWhatsApp(getEditorStoredContent()));
+    highlightFindings(dom.waMessageBody, previewStyler.getHighlights());
+    findingIndex = -1;
+    updateFindingsBar();
     if (dom.waTimeStamp) {
         const active = store.getActiveNote();
         const ts = active && active.updatedAt ? active.updatedAt : Date.now();
@@ -624,11 +991,12 @@ function setPreviewMode(enabled) {
     isPreviewMode = Boolean(enabled);
     dom.previewBtn.setAttribute('aria-pressed', String(isPreviewMode));
     dom.editorPreview.hidden = !isPreviewMode;
+    if (dom.docToolbar) dom.docToolbar.hidden = isPreviewMode;
     if (isPreviewMode) {
         hideFormatPill();
         refreshPreview();
     } else {
-        dom.editor.focus();
+        getActiveEditorElement().focus();
     }
 }
 
@@ -721,20 +1089,37 @@ function updateAccountUI({ state, message, user, lastSyncAt }) {
 const neonSync = createNeonSyncManager({
     store,
     todosStore,
-    onNotesUpdated: () => {
-        for (const n of store.getNotes()) {
-            if (n.tag) tagsStore.ensureTagExists(n.tag);
-        }
-        renderTagSelectors();
-        loadActiveNoteIntoEditor();
-        dom.saveStatus.textContent = 'Updated from cloud';
-    },
+    tagsStore,
+    templatesStore,
+    onNotesUpdated: () => refreshAfterExternalChange('Updated from cloud'),
     onTodosUpdated: () => {
         renderTodosList();
         checkDueReminders();
     },
+    onLibraryUpdated: refreshLibraryUI,
+    beforeMerge: flushPendingSave,
+    confirmDiscard,
     onStatusChange: updateAccountUI,
 });
+
+function refreshLibraryUI() {
+    renderTagSelectors();
+    renderNotesList();
+    if (activeToolDialog === dom.tagsDialog) renderTagsManageList();
+    if (activeToolDialog === dom.templatesDialog) renderTemplatesList();
+}
+
+function confirmDiscard(reason) {
+    const question =
+        reason === 'user-switch'
+            ? 'This device still has changes from another account that never reached the cloud. ' +
+              'Continuing removes them from this device and downloads a backup file first.\n\nContinue?'
+            : 'Some changes could not be uploaded to the cloud. ' +
+              'Signing out removes them from this device and downloads a backup file first.\n\nSign out anyway?';
+    if (!window.confirm(question)) return false;
+    exportBackup();
+    return true;
+}
 
 function formatReminderLabel(dueAt) {
     if (!dueAt) return '';
@@ -954,8 +1339,11 @@ function scheduleAutoSync(delayMs = 1500) {
 }
 
 function persistActiveContent() {
-    const ok = store.updateActiveContent(dom.editor.value);
-    dom.saveStatus.textContent = ok ? 'Saved locally' : 'Local storage unavailable';
+    const ok = store.updateActiveContent(getEditorStoredContent());
+    storageFailed = !ok;
+    dom.saveStatus.textContent = ok
+        ? 'Saved locally'
+        : 'NOT SAVED: browser storage is full or blocked. Export a backup.';
     renderNotesList();
     scheduleAutoSync(1500);
 }
@@ -963,7 +1351,10 @@ function persistActiveContent() {
 function scheduleSave() {
     dom.saveStatus.textContent = 'Saving...';
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(persistActiveContent, 250);
+    saveTimer = setTimeout(() => {
+        saveTimer = null;
+        persistActiveContent();
+    }, 250);
 }
 
 function flushPendingSave() {
@@ -975,8 +1366,8 @@ function flushPendingSave() {
 }
 
 const search = createSearchController({
-    editor: dom.editor,
-    backdrop: dom.backdrop,
+    getEditor: getActiveEditorElement,
+    backdrop: dom.waBackdrop,
     elements: {
         dialog: document.getElementById('searchDialog'),
         header: document.getElementById('searchHeader'),
@@ -998,23 +1389,103 @@ const search = createSearchController({
     onCursorChange: updateCursorPosition,
 });
 
-function transformCase(mode) {
-    const text = dom.editor.value;
-    const start = dom.editor.selectionStart;
-    const end = dom.editor.selectionEnd;
-    const hasSelection = start !== end;
-    const target = hasSelection ? text.slice(start, end) : text;
-    const converted = convertTextCase(target, mode);
-
-    const scrollTop = dom.editor.scrollTop;
-    if (hasSelection) {
-        dom.editor.setRangeText(converted, start, end, 'select');
-    } else {
-        dom.editor.value = converted;
+function insertTextAtCursor(text) {
+    if (formatMode === 'whatsapp') {
+        const pos = dom.waEditor.selectionStart;
+        const end = dom.waEditor.selectionEnd;
+        replaceEditorText(
+            dom.waEditor,
+            dom.waEditor.value.slice(0, pos) + text + dom.waEditor.value.slice(end)
+        );
+        dom.waEditor.setSelectionRange(pos + text.length, pos + text.length);
+        return;
     }
-    dom.editor.scrollTop = scrollTop;
-    dom.editor.focus();
+    restoreEditorSelection();
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && dom.editor.contains(sel.anchorNode)) {
+        try {
+            document.execCommand('insertText', false, text);
+            saveEditorSelection();
+            return;
+        } catch {
+            // Fall through
+        }
+        const range = sel.getRangeAt(0);
+        range.deleteContents();
+        const node = document.createTextNode(text);
+        range.insertNode(node);
+        range.setStartAfter(node);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+    } else {
+        dom.editor.innerHTML += plainTextToRichHtml(text);
+    }
+    saveEditorSelection();
+}
 
+function transformCase(mode) {
+    if (formatMode === 'whatsapp') {
+        const text = dom.waEditor.value;
+        const start = dom.waEditor.selectionStart;
+        const end = dom.waEditor.selectionEnd;
+        const hasSelection = start !== end;
+        const target = hasSelection ? text.slice(start, end) : text;
+        const converted = convertTextCase(target, mode);
+        const scrollTop = dom.waEditor.scrollTop;
+        if (hasSelection) {
+            replaceEditorText(dom.waEditor, text.slice(0, start) + converted + text.slice(end));
+            dom.waEditor.setSelectionRange(start, start + converted.length);
+        } else {
+            replaceEditorText(dom.waEditor, converted);
+        }
+        dom.waEditor.scrollTop = scrollTop;
+        dom.waEditor.focus();
+        updateStats();
+        scheduleSave();
+        if (isPreviewMode) refreshPreview();
+        if (search.isOpen()) search.refresh();
+        return;
+    }
+
+    restoreEditorSelection();
+    const sel = window.getSelection();
+    const hasSelection = Boolean(sel && sel.rangeCount > 0 && !sel.isCollapsed && dom.editor.contains(sel.anchorNode));
+    const indexed = indexEditorText(dom.editor);
+    const range = hasSelection ? sel.getRangeAt(0) : null;
+    const start = range ? offsetOfPoint(indexed, range.startContainer, range.startOffset) : 0;
+    const end = range ? offsetOfPoint(indexed, range.endContainer, range.endOffset) : indexed.text.length;
+    const converted = convertTextCase(indexed.text.slice(start, end), mode);
+    // A few letters change length (ß becomes SS); then each piece is converted on its own
+    const sameLength = converted.length === end - start;
+
+    // Piece by piece, so paragraphs and formatting stay as they are
+    changingCase = true;
+    try {
+        for (const seg of indexed.segments.toReversed()) {
+            const from = Math.max(start, seg.start);
+            const to = Math.min(end, seg.end);
+            if (from >= to || seg.node.nodeType !== Node.TEXT_NODE) continue;
+            const before = indexed.text.slice(from, to);
+            const after = sameLength
+                ? converted.slice(from - start, to - start)
+                : convertTextCase(before, mode);
+            if (after === before) continue;
+            const piece = createRangeForOffsets(indexEditorText(dom.editor).segments, from, to);
+            if (piece) replaceRangeText(dom.editor, piece, after);
+        }
+    } finally {
+        changingCase = false;
+    }
+    if (hasSelection && sameLength) {
+        const again = createRangeForOffsets(indexEditorText(dom.editor).segments, start, end);
+        if (again) {
+            sel.removeAllRanges();
+            sel.addRange(again);
+        }
+    }
+    saveEditorSelection();
+    dom.editor.focus();
     updateStats();
     scheduleSave();
     if (isPreviewMode) refreshPreview();
@@ -1039,23 +1510,42 @@ function saveFile() {
     const inputName = window.prompt('Enter filename:', suggested);
     if (inputName === null) return;
 
-    downloadBlob(dom.editor.value, sanitizeFilename(inputName));
+    downloadBlob(getEditorPlainText(), sanitizeFilename(inputName));
+}
+
+function exportWordDoc() {
+    const active = store.getActiveNote();
+    const title = active ? active.title : 'Document';
+    const base = sanitizeFilename(title).replace(/\.txt$/i, '') || 'document';
+    const content =
+        formatMode === 'whatsapp'
+            ? `${RICH_DOC_PREFIX}${whatsAppToRichHtml(dom.waEditor.value)}`
+            : getEditorStoredContent();
+    const docHtml = richToWordDocHtml(title, content);
+    downloadBlob(docHtml, `${base}.doc`, 'application/msword;charset=utf-8');
 }
 
 function clearText() {
-    if (!dom.editor.value) {
-        dom.editor.focus();
+    if (!getEditorPlainText() && !dom.editor.querySelector('hr')) {
+        getActiveEditorElement().focus();
         return;
     }
     if (!window.confirm('Clear all text in this note?')) return;
 
-    dom.editor.value = '';
+    if (formatMode === 'whatsapp') {
+        replaceEditorText(dom.waEditor, '');
+    } else {
+        dom.editor.innerHTML = '<p><br></p>';
+        savedEditorRange = null;
+    }
     hideFormatPill();
     updateStats();
-    persistActiveContent();
+    updateToolbarState();
+    scheduleSave();
+    flushPendingSave();
     if (isPreviewMode) refreshPreview();
     if (search.isOpen()) search.refresh();
-    dom.editor.focus();
+    getActiveEditorElement().focus();
 }
 
 function createNewNote() {
@@ -1070,7 +1560,7 @@ function createNewNote() {
     if (isCompactViewport()) {
         setSidebarOpen(false, false);
     }
-    dom.editor.focus();
+    getActiveEditorElement().focus();
 }
 
 async function importNoteFile(file) {
@@ -1078,8 +1568,14 @@ async function importNoteFile(file) {
     const text = await file.text();
     const baseTitle = file.name.replace(/\.(txt|md|markdown)$/i, '').trim() || 'Imported Note';
     flushPendingSave();
+    const created = store.createNote(baseTitle, text, { requireSave: true });
+    if (!created) {
+        const message = `"${file.name}" is too large to store in this browser, so it was not imported.`;
+        dom.saveStatus.textContent = message;
+        window.alert(message);
+        return;
+    }
     setSidebarTab('notes');
-    store.createNote(baseTitle, text);
     loadActiveNoteIntoEditor();
     dom.saveStatus.textContent = `Imported "${file.name}"`;
     scheduleAutoSync(400);
@@ -1091,6 +1587,7 @@ function handleNoteListClick(e) {
         const { action, noteId } = actionBtn.dataset;
 
         if (action === 'restore') {
+            flushPendingSave();
             store.restoreNote(noteId);
             setSidebarTab('notes');
             loadActiveNoteIntoEditor();
@@ -1100,6 +1597,7 @@ function handleNoteListClick(e) {
         }
 
         if (action === 'purge') {
+            flushPendingSave();
             store.purgeNote(noteId);
             loadActiveNoteIntoEditor();
             dom.saveStatus.textContent = 'Note deleted permanently';
@@ -1148,7 +1646,7 @@ function handleNoteListClick(e) {
     if (isCompactViewport()) {
         setSidebarOpen(false, false);
     }
-    dom.editor.focus();
+    getActiveEditorElement().focus();
 }
 
 // More menu & Tool Dialogs
@@ -1159,10 +1657,10 @@ function setMoreMenuOpen(open) {
 
 function closeToolDialog() {
     if (!activeToolDialog) return;
-    activeToolDialog.hidden = true;
+    const dialog = activeToolDialog;
     activeToolDialog = null;
     dom.toolBackdrop.hidden = true;
-    dom.editor.focus();
+    closeModal(dialog);
 }
 
 function openToolDialog(dialog) {
@@ -1171,7 +1669,7 @@ function openToolDialog(dialog) {
     setMoreMenuOpen(false);
     activeToolDialog = dialog;
     dom.toolBackdrop.hidden = false;
-    dialog.hidden = false;
+    openModal(dialog);
 }
 
 function syncColorInputs() {
@@ -1335,6 +1833,8 @@ function renderCommandPalette(query = '') {
     const q = query.trim().toLowerCase();
     const actions = [
         { label: 'New Note', meta: 'Action', run: createNewNote },
+        { label: 'Format Mode: Text / Document (Word & Docs)', meta: 'Mode', run: () => setFormatMode('doc', { focus: true }) },
+        { label: 'Format Mode: WhatsApp (*bold* _italic_)', meta: 'Mode', run: () => setFormatMode('whatsapp', { focus: true }) },
         { label: 'Toggle Preview (WhatsApp)', meta: 'View', run: () => setPreviewMode(!isPreviewMode) },
         { label: 'Toggle To-Do & Reminders', meta: 'Panel', run: () => setTasksDrawerOpen(dom.tasksDrawer.hidden) },
         { label: 'Theme: Command Line (CMD)', meta: 'Theme', run: () => setTheme('cmd') },
@@ -1348,6 +1848,7 @@ function renderCommandPalette(query = '') {
         { label: 'Share Note Link', meta: 'Share', run: openShareDialog },
         { label: 'AI Rewrite & Summary', meta: 'Assistant', run: openAiDialog },
         { label: 'Import .txt / .md File', meta: 'File', run: () => dom.importNoteInput.click() },
+        { label: 'Export as Word (.doc)', meta: 'Word', run: exportWordDoc },
         { label: 'Search & Replace', meta: 'Ctrl+F', run: () => search.open(false) },
     ];
 
@@ -1355,6 +1856,7 @@ function renderCommandPalette(query = '') {
         label: n.title,
         meta: n.tag ? `Note • ${n.tag}` : 'Note',
         run: () => {
+            flushPendingSave();
             setSidebarTab('notes');
             store.selectNote(n.id);
             loadActiveNoteIntoEditor();
@@ -1365,33 +1867,61 @@ function renderCommandPalette(query = '') {
         !q || item.label.toLowerCase().includes(q) || item.meta.toLowerCase().includes(q)
     );
 
+    commandItems = combined.slice(0, 14);
     const fragment = document.createDocumentFragment();
-    for (const item of combined.slice(0, 14)) {
+    commandItems.forEach((item, index) => {
         const li = document.createElement('li');
+        li.setAttribute('role', 'presentation');
         const btn = document.createElement('button');
         btn.type = 'button';
+        btn.id = `commandItem${index}`;
         btn.className = 'command-item';
+        btn.tabIndex = -1;
+        btn.setAttribute('role', 'option');
         const span = document.createElement('span');
         span.textContent = item.label;
         const meta = document.createElement('span');
         meta.className = 'command-meta';
         meta.textContent = item.meta;
-        btn.appendChild(span);
-        btn.appendChild(meta);
-        btn.addEventListener('click', () => {
-            closeToolDialog();
-            item.run();
-        });
+        btn.append(span, meta);
+        btn.addEventListener('click', () => runCommand(index));
         li.appendChild(btn);
         fragment.appendChild(li);
+    });
+    if (commandItems.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'notes-empty';
+        empty.textContent = 'No matching commands or notes';
+        fragment.appendChild(empty);
     }
     dom.commandList.replaceChildren(fragment);
+    highlightCommand(0);
+}
+
+function highlightCommand(index) {
+    const count = commandItems.length;
+    commandIndex = count > 0 ? (index + count) % count : 0;
+    dom.commandList.querySelectorAll('.command-item').forEach((btn, i) => {
+        const selected = i === commandIndex;
+        btn.classList.toggle('selected', selected);
+        btn.setAttribute('aria-selected', String(selected));
+        if (selected) btn.scrollIntoView({ block: 'nearest' });
+    });
+    if (count > 0) dom.commandInput.setAttribute('aria-activedescendant', `commandItem${commandIndex}`);
+    else dom.commandInput.removeAttribute('aria-activedescendant');
+}
+
+function runCommand(index) {
+    const item = commandItems[index];
+    if (!item) return;
+    closeToolDialog();
+    item.run();
 }
 
 function openCommandPalette() {
     dom.commandInput.value = '';
-    renderCommandPalette('');
     openToolDialog(dom.commandDialog);
+    renderCommandPalette('');
     dom.commandInput.focus();
 }
 
@@ -1407,15 +1937,16 @@ function openAccountDialog() {
         dom.authResetView.hidden = true;
     }
 
+    closeToolDialog();
+    if (!dom.accountDialog.hidden) return;
     dom.accountBackdrop.hidden = false;
-    dom.accountDialog.hidden = false;
+    openModal(dom.accountDialog);
 }
 
 function closeAccountDialog() {
     if (dom.accountDialog.hidden) return;
     dom.accountBackdrop.hidden = true;
-    dom.accountDialog.hidden = true;
-    dom.editor.focus();
+    closeModal(dom.accountDialog);
 }
 
 function setAuthBusy(busy) {
@@ -1514,10 +2045,12 @@ function exportBackup() {
     flushPendingSave();
     const payload = JSON.stringify(
         {
-            version: 2,
+            version: 3,
             exportedAt: new Date().toISOString(),
             notes: store.getAllNotesRaw(),
             todos: todosStore.getAllTodosRaw(),
+            tags: tagsStore.getTags(),
+            templates: templatesStore.getCustomTemplates(),
         },
         null,
         2
@@ -1537,13 +2070,25 @@ async function importBackupFile(file) {
             dom.accountStatusBanner.textContent = 'Invalid backup file format.';
             return;
         }
-        store.mergeRemoteNotes(list);
-        if (parsed && Array.isArray(parsed.todos)) {
-            todosStore.mergeRemoteTodos(parsed.todos);
-            renderTodosList();
+        flushPendingSave();
+        const { saved } = store.importNotes(list);
+        let allSaved = saved;
+        if (Array.isArray(parsed.todos)) allSaved = todosStore.importTodos(parsed.todos) && allSaved;
+        if (Array.isArray(parsed.tags)) allSaved = tagsStore.importTags(parsed.tags) && allSaved;
+        if (Array.isArray(parsed.templates)) {
+            allSaved = templatesStore.importTemplates(parsed.templates) && allSaved;
         }
-        loadActiveNoteIntoEditor();
-        dom.saveStatus.textContent = 'Backup imported';
+        renderTodosList();
+        refreshAfterExternalChange('Backup imported');
+        storageFailed = !allSaved;
+        if (!allSaved) {
+            dom.saveStatus.textContent = 'NOT SAVED: browser storage is full.';
+            dom.accountStatusBanner.dataset.state = 'error';
+            dom.accountStatusBanner.textContent =
+                'The backup does not fit in this browser. Imported notes will be lost when you close this page unless they sync first.';
+            scheduleAutoSync(400);
+            return;
+        }
         dom.accountStatusBanner.dataset.state = 'synced';
         dom.accountStatusBanner.textContent = 'Backup merged into your notes.';
         scheduleAutoSync(400);
@@ -1586,6 +2131,7 @@ function bindEvents() {
             return;
         }
         resetEmptyTrashArm();
+        flushPendingSave();
         if (store.emptyTrash()) {
             loadActiveNoteIntoEditor();
             dom.saveStatus.textContent = 'Trash emptied';
@@ -1625,23 +2171,151 @@ function bindEvents() {
         scheduleAutoSync(400);
     });
 
+    // Formatting Mode Switcher + Toolbars (Text/Document vs WhatsApp)
+    dom.formatModeGroup.addEventListener('click', (e) => {
+        const modeBtn = e.target.closest('[data-format-mode]');
+        if (!modeBtn) return;
+        setFormatMode(modeBtn.dataset.formatMode, { convert: true, save: true, focus: true });
+    });
+
+    dom.waControls.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) e.preventDefault();
+    });
+    dom.waControls.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-wa-cmd]');
+        if (!btn) return;
+        applyWhatsAppSyntax(btn.dataset.waCmd);
+    });
+
+    dom.docToolbar.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) {
+            e.preventDefault();
+        } else {
+            saveEditorSelection();
+        }
+    });
+    dom.docToolbar.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-doc-cmd]');
+        if (!btn) return;
+        execDocCommand(btn.dataset.docCmd);
+    });
+    dom.docBlockSelect.addEventListener('change', () => {
+        const tag = dom.docBlockSelect.value || 'p';
+        execDocCommand('formatBlock', tag);
+    });
+    dom.docFontSelect.addEventListener('change', () => {
+        if (!dom.docFontSelect.value) {
+            execDocCommand('removeFormat');
+            return;
+        }
+        execDocCommand('fontName', dom.docFontSelect.value);
+    });
+    dom.docFontSizeSelect.addEventListener('change', () => {
+        applyInlineFontSize(dom.docFontSizeSelect.value);
+    });
+    dom.docTextColorInput.addEventListener('input', () => {
+        const color = dom.docTextColorInput.value;
+        if (dom.docTextColorBar) dom.docTextColorBar.style.backgroundColor = color;
+        execDocCommand('foreColor', color);
+    });
+    dom.docHighlightColorInput.addEventListener('input', () => {
+        const color = dom.docHighlightColorInput.value;
+        if (dom.docHighlightColorBar) dom.docHighlightColorBar.style.backgroundColor = color;
+        execDocCommand('hiliteColor', color);
+    });
+    dom.docLinkBtn.addEventListener('click', insertLinkPrompt);
+    dom.docClearFormatBtn.addEventListener('click', () => execDocCommand('removeFormat'));
+
     dom.editor.addEventListener('input', () => {
+        // Many small edits in a row: the page is updated once at the end
+        if (changingCase || search.isReplacing()) return;
+        saveEditorSelection();
+        updateStats();
+        updateToolbarState();
+        scheduleSave();
+        updateFormatPillPosition();
+        if (search.isOpen()) search.refresh();
+    });
+
+    dom.editor.addEventListener('paste', (e) => {
+        const html = e.clipboardData?.getData('text/html');
+        const text = e.clipboardData?.getData('text/plain');
+        if (html) {
+            e.preventDefault();
+            const safe = sanitizePastedHtml(html);
+            document.execCommand('insertHTML', false, safe);
+            updateStats();
+            updateToolbarState();
+            scheduleSave();
+        } else if (typeof text === 'string') {
+            e.preventDefault();
+            document.execCommand('insertText', false, text);
+            updateStats();
+            scheduleSave();
+        }
+    });
+
+    dom.editor.addEventListener('scroll', () => {
+        updateFormatPillPosition();
+    });
+    dom.editor.addEventListener('click', (e) => {
+        const link = e.target.closest('a[href]');
+        if (link && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            window.open(link.href, '_blank', 'noopener,noreferrer');
+            return;
+        }
+        saveEditorSelection();
+        updateCursorPosition();
+        updateToolbarState();
+        updateFormatPillPosition();
+    });
+    dom.editor.addEventListener('mouseup', () => {
+        saveEditorSelection();
+        updateToolbarState();
+        requestAnimationFrame(updateFormatPillPosition);
+    });
+    dom.editor.addEventListener('keyup', () => {
+        saveEditorSelection();
+        updateCursorPosition();
+        updateToolbarState();
+        updateFormatPillPosition();
+    });
+    dom.editor.addEventListener('blur', (e) => {
+        saveEditorSelection();
+        if (e.relatedTarget && (dom.formatPill.contains(e.relatedTarget) || dom.docToolbar.contains(e.relatedTarget))) return;
+        hideFormatPill();
+    });
+
+    document.addEventListener('selectionchange', () => {
+        if (document.activeElement === dom.editor) {
+            saveEditorSelection();
+            updateCursorPosition();
+            updateToolbarState();
+            updateFormatPillPosition();
+        } else if (document.activeElement === dom.waEditor) {
+            updateCursorPosition();
+            updateFormatPillPosition();
+        }
+    });
+
+    dom.waEditor.addEventListener('input', () => {
         updateStats();
         scheduleSave();
         updateFormatPillPosition();
         if (search.isOpen()) search.refresh();
     });
 
-    dom.editor.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-            if (dom.editor.selectionStart === dom.editor.selectionEnd) {
-                const listUpdate = handleListEnter(dom.editor.value, dom.editor.selectionStart);
+    dom.waEditor.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            if (dom.waEditor.selectionStart === dom.waEditor.selectionEnd) {
+                const listUpdate = handleListEnter(dom.waEditor.value, dom.waEditor.selectionStart);
                 if (listUpdate) {
                     e.preventDefault();
-                    const scrollTop = dom.editor.scrollTop;
-                    dom.editor.value = listUpdate.text;
-                    dom.editor.setSelectionRange(listUpdate.cursor, listUpdate.cursor);
-                    dom.editor.scrollTop = scrollTop;
+                    const scrollTop = dom.waEditor.scrollTop;
+                    replaceEditorText(dom.waEditor, listUpdate.text);
+                    dom.waEditor.setSelectionRange(listUpdate.cursor, listUpdate.cursor);
+                    dom.waEditor.scrollTop = scrollTop;
                     updateStats();
                     scheduleSave();
                 }
@@ -1649,29 +2323,23 @@ function bindEvents() {
         }
     });
 
-    dom.editor.addEventListener('scroll', () => {
+    dom.waEditor.addEventListener('scroll', () => {
         search.syncScroll();
         updateFormatPillPosition();
     });
-    dom.editor.addEventListener('click', () => {
+    dom.waEditor.addEventListener('click', () => {
         updateCursorPosition();
         updateFormatPillPosition();
     });
-    dom.editor.addEventListener('mouseup', () => requestAnimationFrame(updateFormatPillPosition));
-    dom.editor.addEventListener('keyup', () => {
+    dom.waEditor.addEventListener('mouseup', () => requestAnimationFrame(updateFormatPillPosition));
+    dom.waEditor.addEventListener('keyup', () => {
         updateCursorPosition();
         updateFormatPillPosition();
     });
-    dom.editor.addEventListener('select', updateFormatPillPosition);
-    dom.editor.addEventListener('blur', (e) => {
-        if (e.relatedTarget && dom.formatPill.contains(e.relatedTarget)) return;
+    dom.waEditor.addEventListener('select', updateFormatPillPosition);
+    dom.waEditor.addEventListener('blur', (e) => {
+        if (e.relatedTarget && (dom.formatPill.contains(e.relatedTarget) || dom.docToolbar.contains(e.relatedTarget))) return;
         hideFormatPill();
-    });
-
-    document.addEventListener('selectionchange', () => {
-        if (document.activeElement === dom.editor) {
-            updateFormatPillPosition();
-        }
     });
 
     dom.formatPill.addEventListener('pointerdown', (e) => {
@@ -1693,7 +2361,13 @@ function bindEvents() {
             return;
         }
         if (e.target.closest('#pillAddTaskBtn')) {
-            const selected = dom.editor.value.slice(dom.editor.selectionStart, dom.editor.selectionEnd).trim();
+            let selected = '';
+            if (formatMode === 'whatsapp') {
+                selected = dom.waEditor.value.slice(dom.waEditor.selectionStart, dom.waEditor.selectionEnd).trim();
+            } else {
+                const sel = window.getSelection();
+                selected = sel && dom.editor.contains(sel.anchorNode) ? sel.toString().trim() : '';
+            }
             if (selected) {
                 todosStore.addTodo({ text: selected });
                 renderTodosList();
@@ -1749,13 +2423,14 @@ function bindEvents() {
     dom.previewBtn.addEventListener('click', () => setPreviewMode(!isPreviewMode));
     dom.exitPreviewBtn.addEventListener('click', () => setPreviewMode(false));
 
+    document.getElementById('prevFindingBtn').addEventListener('click', () => goToFinding(-1));
+    document.getElementById('nextFindingBtn').addEventListener('click', () => goToFinding(1));
+
     dom.copyWhatsAppBtn.addEventListener('click', async () => {
         try {
+            const waText = stripHighlightMarkers(richToWhatsApp(getEditorStoredContent()));
             if (navigator.clipboard && navigator.clipboard.writeText) {
-                await navigator.clipboard.writeText(dom.editor.value);
-            } else {
-                dom.editor.select();
-                document.execCommand('copy');
+                await navigator.clipboard.writeText(waText);
             }
             dom.copyWhatsAppBtn.textContent = 'Copied!';
             setTimeout(() => {
@@ -1789,8 +2464,8 @@ function bindEvents() {
             store.setTag(active.id, created.id);
             renderTagSelectors();
             renderNotesList();
-            scheduleAutoSync(400);
         }
+        scheduleAutoSync(400);
         dom.saveStatus.textContent = `Tag "${created.name}" created`;
     });
 
@@ -1799,16 +2474,14 @@ function bindEvents() {
         if (!del) return;
         const tagId = del.dataset.deleteTag;
         if (!tagsStore.deleteTag(tagId)) return;
-        const updatedNotes = store.clearTag(tagId);
+        store.clearTag(tagId);
         if (dom.tagFilterSelect.value === tagId) {
             dom.tagFilterSelect.value = '';
         }
         renderTagSelectors();
-        loadActiveNoteIntoEditor();
+        renderNotesList();
         renderTagsManageList();
-        if (updatedNotes > 0) {
-            scheduleAutoSync(400);
-        }
+        scheduleAutoSync(400);
         dom.saveStatus.textContent = 'Tag deleted';
     });
 
@@ -1824,6 +2497,9 @@ function bindEvents() {
         else if (tool === 'share') openShareDialog();
         else if (tool === 'ai') openAiDialog();
         else if (tool === 'import') dom.importNoteInput.click();
+        else if (tool === 'export-doc') exportWordDoc();
+        else if (tool === 'clear') clearText();
+        else if (tool === 'theme') toggleTheme();
     });
 
     dom.importNoteInput.addEventListener('change', async (e) => {
@@ -1838,6 +2514,16 @@ function bindEvents() {
     }
 
     dom.commandInput.addEventListener('input', () => renderCommandPalette(dom.commandInput.value));
+    dom.commandInput.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            highlightCommand(commandIndex + (e.key === 'ArrowDown' ? 1 : -1));
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            runCommand(commandIndex);
+        }
+    });
 
     dom.prefTheme.addEventListener('change', () => {
         setTheme(dom.prefTheme.value);
@@ -1870,8 +2556,13 @@ function bindEvents() {
 
     dom.saveTemplateForm.addEventListener('submit', (e) => {
         e.preventDefault();
-        if (!dom.editor.value.trim()) return;
-        templatesStore.addTemplate(dom.newTemplateNameInput.value, dom.editor.value);
+        const currentPlain = getEditorPlainText();
+        if (!currentPlain.trim()) return;
+        if (!templatesStore.addTemplate(dom.newTemplateNameInput.value, currentPlain)) {
+            dom.saveStatus.textContent = 'Template could not be saved';
+            return;
+        }
+        scheduleAutoSync(400);
         dom.newTemplateNameInput.value = '';
         renderTemplatesList();
     });
@@ -1880,6 +2571,7 @@ function bindEvents() {
         const del = e.target.closest('[data-delete-template]');
         if (del) {
             templatesStore.deleteTemplate(del.dataset.deleteTemplate);
+            scheduleAutoSync(400);
             renderTemplatesList();
             return;
         }
@@ -1887,12 +2579,10 @@ function bindEvents() {
         if (!ins) return;
         const tpl = templatesStore.getTemplates().find((t) => t.id === ins.dataset.insertTemplate);
         if (!tpl) return;
-        const pos = dom.editor.selectionStart;
-        const prefix = dom.editor.value && !dom.editor.value.endsWith('\n') && pos === dom.editor.value.length ? '\n' : '';
-        dom.editor.setRangeText(prefix + tpl.content, pos, dom.editor.selectionEnd, 'end');
+        closeToolDialog();
+        insertTextAtCursor(tpl.content);
         updateStats();
         scheduleSave();
-        closeToolDialog();
     });
 
     dom.generateShareBtn.addEventListener('click', async () => {
@@ -1903,7 +2593,7 @@ function bindEvents() {
             const res = await neonSync.shareNote({
                 noteId: active.id,
                 title: active.title,
-                content: dom.editor.value,
+                content: getEditorStoredContent(),
             });
             dom.shareUrlInput.value = `${window.location.origin}${res.shareUrl}`;
             dom.shareLinkBox.hidden = false;
@@ -1948,7 +2638,8 @@ function bindEvents() {
         const modeBtn = e.target.closest('[data-ai-mode]');
         if (!modeBtn) return;
         const mode = modeBtn.dataset.aiMode;
-        if (!dom.editor.value.trim()) {
+        const plain = getEditorPlainText();
+        if (!plain.trim()) {
             dom.aiStatusText.textContent = 'Write some text in the note first.';
             return;
         }
@@ -1957,13 +2648,13 @@ function bindEvents() {
         dom.aiInsertBtn.hidden = true;
         dom.aiAddTasksBtn.hidden = true;
         try {
-            const out = await neonSync.assistNote({ mode, text: dom.editor.value });
+            const out = await neonSync.assistNote({ mode, text: plain });
             dom.aiResultOutput.value = out.result || '';
             lastAiTasks = Array.isArray(out.todos) ? out.todos : [];
             dom.aiStatusText.textContent =
                 out.engine === 'neon-ai-gateway'
                     ? 'Generated via Neon AI Gateway'
-                    : 'Generated via built-in Smart Assistant';
+                    : 'Picked out by simple built-in rules, not AI';
             dom.aiApplyBtn.hidden = mode === 'extract-tasks' || !out.result;
             dom.aiInsertBtn.hidden = !out.result;
             dom.aiAddTasksBtn.hidden = lastAiTasks.length === 0;
@@ -1974,19 +2665,19 @@ function bindEvents() {
 
     dom.aiApplyBtn.addEventListener('click', () => {
         if (!dom.aiResultOutput.value) return;
-        dom.editor.value = dom.aiResultOutput.value;
+        closeToolDialog();
+        setEditorStoredContent(dom.aiResultOutput.value);
         updateStats();
         scheduleSave();
-        closeToolDialog();
     });
 
     dom.aiInsertBtn.addEventListener('click', () => {
         if (!dom.aiResultOutput.value) return;
-        const sep = dom.editor.value.trim() ? '\n\n' : '';
-        dom.editor.value += sep + dom.aiResultOutput.value;
+        const sep = getEditorPlainText().trim() ? '\n\n' : '';
+        closeToolDialog();
+        insertTextAtCursor(sep + dom.aiResultOutput.value);
         updateStats();
         scheduleSave();
-        closeToolDialog();
     });
 
     dom.aiAddTasksBtn.addEventListener('click', () => {
@@ -1995,17 +2686,17 @@ function bindEvents() {
         }
         renderTodosList();
         scheduleAutoSync(400);
-        setTasksDrawerOpen(true);
         closeToolDialog();
+        setTasksDrawerOpen(true);
     });
 
     // Voice dictation
     createVoiceDictation({
         button: dom.voiceBtn,
         onTranscript: (text) => {
-            const pos = dom.editor.selectionStart;
-            const prefix = pos > 0 && !/\s$/.test(dom.editor.value.slice(0, pos)) ? ' ' : '';
-            dom.editor.setRangeText(prefix + text, pos, dom.editor.selectionEnd, 'end');
+            const before = getEditorTextBeforeCursor();
+            const prefix = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+            insertTextAtCursor(prefix + text);
             updateStats();
             scheduleSave();
         },
@@ -2179,8 +2870,6 @@ function bindEvents() {
     });
 
     dom.signOutBtn.addEventListener('click', () => {
-        clearTimeout(saveTimer);
-        saveTimer = null;
         clearTimeout(autoSyncTimer);
         autoSyncTimer = null;
         runAuthAction(() => neonSync.signOut());
@@ -2366,9 +3055,15 @@ function bindEvents() {
         } else if (mod && key === 's') {
             e.preventDefault();
             saveFile();
-        } else if (mod && key === 'i' && document.activeElement === dom.editor) {
+        } else if (mod && key === 'i' && (document.activeElement === dom.editor || document.activeElement === dom.waEditor)) {
             e.preventDefault();
             applyFormat('italic');
+        } else if (mod && key === 'u' && document.activeElement === dom.editor) {
+            e.preventDefault();
+            applyFormat('underline');
+        } else if (mod && key === 'b' && (document.activeElement === dom.editor || document.activeElement === dom.waEditor)) {
+            e.preventDefault();
+            applyFormat('bold');
         } else if (mod && key === 'b') {
             e.preventDefault();
             const isOpen = dom.sidebarToggleBtn.getAttribute('aria-expanded') === 'true';
@@ -2415,6 +3110,7 @@ function bindEvents() {
     window.addEventListener('online', () => scheduleAutoSync(300));
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
+            readOtherTabs();
             scheduleAutoSync(300);
         } else {
             flushPendingSave();
@@ -2428,11 +3124,33 @@ function bindEvents() {
         if (search.isOpen()) search.renderHighlights();
     });
 
-    window.addEventListener('beforeunload', flushPendingSave);
+    window.addEventListener('beforeunload', (e) => {
+        flushPendingSave();
+        if (storageFailed) e.preventDefault();
+    });
+
+    window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEYS.NEON_USER_ID) {
+            neonSync.restoreSession();
+        } else if ([store, todosStore, tagsStore, templatesStore].some((s) => s.storageKey === e.key)) {
+            readOtherTabs();
+        }
+    });
+}
+
+/** Show what was changed in another tab of this browser. */
+function readOtherTabs() {
+    flushPendingSave();
+    const tagsChanged = tagsStore.refresh();
+    const templatesChanged = templatesStore.refresh();
+    if (tagsChanged || templatesChanged) refreshLibraryUI();
+    if (store.refresh()) refreshAfterExternalChange('Updated from another tab');
+    if (todosStore.refresh()) renderTodosList();
 }
 
 function init() {
     applyTheme(resolveInitialTheme());
+    applyFormatModeUI();
     const savedSidebar = storageGet(STORAGE_KEYS.SIDEBAR);
     const openByDefault = savedSidebar ? savedSidebar === 'open' : !isCompactViewport();
     setSidebarOpen(openByDefault, false);

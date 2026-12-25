@@ -19,6 +19,72 @@ export function createDbPool(connectionString) {
     return pool;
 }
 
+export const MIGRATION_SQL = `
+    CREATE TABLE IF NOT EXISTS public.notes (
+        id text NOT NULL,
+        user_id text NOT NULL,
+        title text NOT NULL DEFAULT 'Untitled Note',
+        content text NOT NULL DEFAULT '',
+        pinned boolean NOT NULL DEFAULT false,
+        tag text NOT NULL DEFAULT '',
+        created_at bigint NOT NULL,
+        updated_at bigint NOT NULL,
+        deleted_at bigint,
+        purged boolean NOT NULL DEFAULT false,
+        PRIMARY KEY (user_id, id)
+    );
+    ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;
+    ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS tag text NOT NULL DEFAULT '';
+    ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS purged boolean NOT NULL DEFAULT false;
+    CREATE INDEX IF NOT EXISTS idx_notes_user_updated
+        ON public.notes (user_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS public.user_avatars (
+        user_id text PRIMARY KEY,
+        content_type text NOT NULL,
+        data bytea NOT NULL,
+        updated_at bigint NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS public.todos (
+        id text NOT NULL,
+        user_id text NOT NULL,
+        text text NOT NULL,
+        completed boolean NOT NULL DEFAULT false,
+        due_at bigint,
+        notified_at bigint,
+        created_at bigint NOT NULL,
+        updated_at bigint NOT NULL,
+        deleted_at bigint,
+        PRIMARY KEY (user_id, id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_todos_user_updated
+        ON public.todos (user_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS public.shared_notes (
+        share_id text PRIMARY KEY,
+        user_id text NOT NULL,
+        note_id text NOT NULL,
+        title text NOT NULL DEFAULT 'Untitled Note',
+        content text NOT NULL DEFAULT '',
+        updated_at bigint NOT NULL,
+        UNIQUE (user_id, note_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS public.user_library (
+        user_id text NOT NULL,
+        kind text NOT NULL,
+        id text NOT NULL,
+        name text NOT NULL,
+        color text NOT NULL DEFAULT '',
+        content text NOT NULL DEFAULT '',
+        created_at bigint NOT NULL,
+        updated_at bigint NOT NULL,
+        deleted_at bigint,
+        PRIMARY KEY (user_id, kind, id)
+    );
+`;
+
 /**
  * Run idempotent schema migrations using a direct (non-pooled) connection.
  * @param {string} unpooledConnectionString
@@ -27,60 +93,43 @@ export async function runMigrations(unpooledConnectionString) {
     const client = new Client({ connectionString: unpooledConnectionString });
     await client.connect();
     try {
-        await client.query(`
-            CREATE TABLE IF NOT EXISTS public.notes (
-                id text NOT NULL,
-                user_id text NOT NULL,
-                title text NOT NULL DEFAULT 'Untitled Note',
-                content text NOT NULL DEFAULT '',
-                pinned boolean NOT NULL DEFAULT false,
-                tag text NOT NULL DEFAULT '',
-                created_at bigint NOT NULL,
-                updated_at bigint NOT NULL,
-                deleted_at bigint,
-                purged boolean NOT NULL DEFAULT false,
-                PRIMARY KEY (user_id, id)
-            );
-            ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;
-            ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS tag text NOT NULL DEFAULT '';
-            ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS purged boolean NOT NULL DEFAULT false;
-            CREATE INDEX IF NOT EXISTS idx_notes_user_updated
-                ON public.notes (user_id, updated_at DESC);
-
-            CREATE TABLE IF NOT EXISTS public.user_avatars (
-                user_id text PRIMARY KEY,
-                content_type text NOT NULL,
-                data bytea NOT NULL,
-                updated_at bigint NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS public.todos (
-                id text NOT NULL,
-                user_id text NOT NULL,
-                text text NOT NULL,
-                completed boolean NOT NULL DEFAULT false,
-                due_at bigint,
-                notified_at bigint,
-                created_at bigint NOT NULL,
-                updated_at bigint NOT NULL,
-                deleted_at bigint,
-                PRIMARY KEY (user_id, id)
-            );
-            CREATE INDEX IF NOT EXISTS idx_todos_user_updated
-                ON public.todos (user_id, updated_at DESC);
-
-            CREATE TABLE IF NOT EXISTS public.shared_notes (
-                share_id text PRIMARY KEY,
-                user_id text NOT NULL,
-                note_id text NOT NULL,
-                title text NOT NULL DEFAULT 'Untitled Note',
-                content text NOT NULL DEFAULT '',
-                updated_at bigint NOT NULL,
-                UNIQUE (user_id, note_id)
-            );
-        `);
+        await client.query(MIGRATION_SQL);
     } finally {
         await client.end();
+    }
+}
+
+/** Clean text for Postgres, which rejects null characters, and limit its length. */
+function cleanText(value, maxLength = Infinity, fallback = '') {
+    if (typeof value !== 'string') return fallback;
+    const text = value.replace(/\u0000/g, '');
+    return text.length > maxLength ? text.slice(0, maxLength) : text;
+}
+
+/** Accept only timestamps that fit in a JavaScript date, so one bad value cannot block a sync. */
+function cleanTimestamp(value, fallback) {
+    if (value === null || value === undefined) return fallback;
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 && n <= 8.64e15 ? Math.trunc(n) : fallback;
+}
+
+function cleanId(value) {
+    return cleanText(value, 128).trim();
+}
+
+/** Run `work` in one transaction. */
+async function inTransaction(pool, work) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+    } finally {
+        client.release();
     }
 }
 
@@ -119,25 +168,20 @@ export async function getUserNotes(pool, userId) {
  * @param {pg.Pool} pool
  * @param {string} userId
  * @param {Array<object>} incomingNotes
+ * @param {{ partial?: boolean }} [options] with `partial`, more batches follow and no list is returned
  */
-export async function syncUserNotes(pool, userId, incomingNotes) {
-    const client = await pool.connect();
-    try {
-        await client.query('BEGIN');
-
+export async function syncUserNotes(pool, userId, incomingNotes, { partial = false } = {}) {
+    return inTransaction(pool, async (client) => {
         for (const item of incomingNotes) {
-            if (!item || typeof item.id !== 'string' || !item.id.trim()) continue;
-            const id = item.id.slice(0, 128);
-            const title = typeof item.title === 'string' ? item.title.slice(0, 200) : 'Untitled Note';
-            const content = typeof item.content === 'string' ? item.content : '';
+            const id = cleanId(item?.id);
+            if (!id) continue;
+            const title = cleanText(item.title, 200, 'Untitled Note');
+            const content = cleanText(item.content);
             const pinned = Boolean(item.pinned);
-            const tag = typeof item.tag === 'string' ? item.tag.trim().slice(0, 32) : '';
-            const createdAt = Number.isFinite(Number(item.createdAt)) ? Math.trunc(Number(item.createdAt)) : Date.now();
-            const updatedAt = Number.isFinite(Number(item.updatedAt)) ? Math.trunc(Number(item.updatedAt)) : Date.now();
-            const deletedAt =
-                item.deletedAt !== null && item.deletedAt !== undefined && Number.isFinite(Number(item.deletedAt))
-                    ? Math.trunc(Number(item.deletedAt))
-                    : null;
+            const tag = cleanText(item.tag).trim().slice(0, 32);
+            const createdAt = cleanTimestamp(item.createdAt, Date.now());
+            const updatedAt = cleanTimestamp(item.updatedAt, Date.now());
+            const deletedAt = cleanTimestamp(item.deletedAt, null);
 
             if (item.purged === true) {
                 const purgeTs = Math.max(updatedAt, Date.now());
@@ -178,7 +222,7 @@ export async function syncUserNotes(pool, userId, incomingNotes) {
                 continue;
             }
 
-            await client.query(
+            const written = await client.query(
                 `INSERT INTO public.notes (id, user_id, title, content, pinned, tag, created_at, updated_at, deleted_at, purged)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false)
                  ON CONFLICT (user_id, id) DO UPDATE
@@ -191,7 +235,16 @@ export async function syncUserNotes(pool, userId, incomingNotes) {
                  WHERE public.notes.purged = false AND public.notes.updated_at < EXCLUDED.updated_at`,
                 [id, userId, title, content, pinned, tag, createdAt, updatedAt, deletedAt]
             );
+            if (deletedAt && written.rowCount > 0) {
+                // A note in the Trash must not stay public
+                await client.query(
+                    'DELETE FROM public.shared_notes WHERE user_id = $1 AND note_id = $2',
+                    [userId, id]
+                );
+            }
         }
+
+        if (partial) return { notes: [], purgedIds: [] };
 
         const { rows } = await client.query(
             `SELECT id, title, content, pinned, tag, created_at, updated_at, deleted_at
@@ -208,42 +261,27 @@ export async function syncUserNotes(pool, userId, incomingNotes) {
             [userId]
         );
 
-        await client.query('COMMIT');
         return {
             notes: rows.map(mapDbRow),
             purgedIds: purgedRes.rows.map((r) => String(r.id)),
         };
-    } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-    } finally {
-        client.release();
-    }
+    });
 }
 
 /**
- * Permanently delete a user's notes, todos, shared notes, avatar, and Neon Auth user record.
+ * Permanently delete a user's notes, todos, tags, templates, shared notes, avatar, and Neon Auth user record.
  * @param {pg.Pool} pool
  * @param {string} userId
  * @returns {Promise<boolean>}
  */
 export async function deleteUserAccount(pool, userId) {
-    const client = await pool.connect();
-    try {
-        await client.query('BEGIN');
-        await client.query('DELETE FROM public.notes WHERE user_id = $1', [userId]);
-        await client.query('DELETE FROM public.todos WHERE user_id = $1', [userId]);
-        await client.query('DELETE FROM public.shared_notes WHERE user_id = $1', [userId]);
-        await client.query('DELETE FROM public.user_avatars WHERE user_id = $1', [userId]);
+    return inTransaction(pool, async (client) => {
+        for (const table of ['notes', 'todos', 'user_library', 'shared_notes', 'user_avatars']) {
+            await client.query(`DELETE FROM public.${table} WHERE user_id = $1`, [userId]);
+        }
         const result = await client.query('DELETE FROM neon_auth."user" WHERE id = $1 RETURNING id', [userId]);
-        await client.query('COMMIT');
         return result.rowCount > 0;
-    } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-    } finally {
-        client.release();
-    }
+    });
 }
 
 /**
@@ -319,32 +357,19 @@ export async function getUserTodos(pool, userId) {
  * Upsert incoming client todos for a user (keeping newer updatedAt on conflicts)
  * and return the full merged list from Postgres.
  */
-export async function syncUserTodos(pool, userId, incomingTodos) {
-    const client = await pool.connect();
-    try {
-        await client.query('BEGIN');
-
+export async function syncUserTodos(pool, userId, incomingTodos, { partial = false } = {}) {
+    return inTransaction(pool, async (client) => {
         for (const item of incomingTodos) {
-            if (!item || typeof item.id !== 'string' || !item.id.trim()) continue;
-            const id = item.id.slice(0, 128);
-            const text = typeof item.text === 'string' ? item.text.trim().slice(0, 300) : '';
-            if (!text) continue;
+            const id = cleanId(item?.id);
+            const text = cleanText(item?.text).trim().slice(0, 300);
+            if (!id || !text) continue;
 
             const completed = Boolean(item.completed);
-            const dueAt =
-                item.dueAt !== null && item.dueAt !== undefined && Number.isFinite(Number(item.dueAt))
-                    ? Math.trunc(Number(item.dueAt))
-                    : null;
-            const notifiedAt =
-                item.notifiedAt !== null && item.notifiedAt !== undefined && Number.isFinite(Number(item.notifiedAt))
-                    ? Math.trunc(Number(item.notifiedAt))
-                    : null;
-            const createdAt = Number.isFinite(Number(item.createdAt)) ? Math.trunc(Number(item.createdAt)) : Date.now();
-            const updatedAt = Number.isFinite(Number(item.updatedAt)) ? Math.trunc(Number(item.updatedAt)) : Date.now();
-            const deletedAt =
-                item.deletedAt !== null && item.deletedAt !== undefined && Number.isFinite(Number(item.deletedAt))
-                    ? Math.trunc(Number(item.deletedAt))
-                    : null;
+            const dueAt = cleanTimestamp(item.dueAt, null);
+            const notifiedAt = cleanTimestamp(item.notifiedAt, null);
+            const createdAt = cleanTimestamp(item.createdAt, Date.now());
+            const updatedAt = cleanTimestamp(item.updatedAt, Date.now());
+            const deletedAt = cleanTimestamp(item.deletedAt, null);
 
             await client.query(
                 `INSERT INTO public.todos (id, user_id, text, completed, due_at, notified_at, created_at, updated_at, deleted_at)
@@ -361,6 +386,8 @@ export async function syncUserTodos(pool, userId, incomingTodos) {
             );
         }
 
+        if (partial) return [];
+
         const { rows } = await client.query(
             `SELECT id, text, completed, due_at, notified_at, created_at, updated_at, deleted_at
              FROM public.todos
@@ -369,14 +396,66 @@ export async function syncUserTodos(pool, userId, incomingTodos) {
             [userId]
         );
 
-        await client.query('COMMIT');
         return rows.map(mapTodoRow);
-    } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-    } finally {
-        client.release();
-    }
+    });
+}
+
+const LIBRARY_KINDS = new Set(['tag', 'template']);
+
+/**
+ * Upsert a user's tags and templates (keeping newer updatedAt on conflicts) and return all of them.
+ */
+export async function syncUserLibrary(pool, userId, incomingItems, { partial = false } = {}) {
+    return inTransaction(pool, async (client) => {
+        for (const item of incomingItems) {
+            const id = cleanId(item?.id);
+            const name = cleanText(item?.name).trim().slice(0, 60);
+            if (!id || !name || !LIBRARY_KINDS.has(item.kind)) continue;
+
+            await client.query(
+                `INSERT INTO public.user_library (user_id, kind, id, name, color, content, created_at, updated_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                 ON CONFLICT (user_id, kind, id) DO UPDATE
+                 SET name = EXCLUDED.name,
+                     color = EXCLUDED.color,
+                     content = EXCLUDED.content,
+                     updated_at = EXCLUDED.updated_at,
+                     deleted_at = EXCLUDED.deleted_at
+                 WHERE public.user_library.updated_at < EXCLUDED.updated_at`,
+                [
+                    userId,
+                    item.kind,
+                    id,
+                    name,
+                    cleanText(item.color, 16),
+                    cleanText(item.content),
+                    cleanTimestamp(item.createdAt, Date.now()),
+                    cleanTimestamp(item.updatedAt, Date.now()),
+                    cleanTimestamp(item.deletedAt, null),
+                ]
+            );
+        }
+
+        if (partial) return [];
+
+        const { rows } = await client.query(
+            `SELECT kind, id, name, color, content, created_at, updated_at, deleted_at
+             FROM public.user_library
+             WHERE user_id = $1
+             ORDER BY created_at ASC, id ASC`,
+            [userId]
+        );
+        return rows.map((row) => ({
+            kind: row.kind,
+            id: row.id,
+            name: row.name,
+            color: row.color,
+            content: row.content,
+            createdAt: Number(row.created_at),
+            updatedAt: Number(row.updated_at),
+            deletedAt: row.deleted_at === null ? null : Number(row.deleted_at),
+        }));
+    });
 }
 
 /**
@@ -393,7 +472,7 @@ export async function shareUserNote(pool, userId, { noteId, title, content }) {
              content = EXCLUDED.content,
              updated_at = EXCLUDED.updated_at
          RETURNING share_id, title, updated_at`,
-        [shareId, userId, noteId, title || 'Untitled Note', content || '', updatedAt]
+        [shareId, userId, cleanId(noteId), cleanText(title, 200) || 'Untitled Note', cleanText(content), updatedAt]
     );
     return {
         shareId: rows[0].share_id,
@@ -418,10 +497,16 @@ export async function unshareUserNote(pool, userId, noteId) {
  */
 export async function getSharedNote(pool, shareId) {
     const { rows } = await pool.query(
-        `SELECT share_id, title, content, updated_at
-         FROM public.shared_notes
-         WHERE share_id = $1`,
-        [shareId]
+        `SELECT s.share_id, s.title, s.content, s.updated_at
+         FROM public.shared_notes s
+         WHERE share_id = $1
+           AND NOT EXISTS (
+               SELECT 1 FROM public.notes n
+               WHERE n.user_id = s.user_id
+                 AND n.id = s.note_id
+                 AND (n.deleted_at IS NOT NULL OR n.purged)
+           )`,
+        [cleanText(shareId, 64)]
     );
     if (!rows[0]) return null;
     return {

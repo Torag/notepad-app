@@ -1,4 +1,4 @@
-const CACHE_NAME = 'notepad-pwa-v20';
+const CACHE_NAME = 'notepad-pwa-v25';
 
 const APP_SHELL = [
     './',
@@ -49,7 +49,8 @@ self.addEventListener('fetch', (event) => {
 
     const url = new URL(request.url);
     if (url.origin !== self.location.origin) return;
-    if (url.pathname.startsWith('/api/')) return;
+    // Shared notes must never be kept, or a revoked link would still open offline
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/share/')) return;
 
     // Network-first for all same-origin assets so updates take effect immediately,
     // falling back to cache when offline.

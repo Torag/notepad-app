@@ -1,3 +1,5 @@
+import { richToPlainText } from './rich-format.js';
+
 /**
  * Compute word, character, and line counts for editor text.
  * @param {string} text
@@ -141,7 +143,7 @@ export function sanitizeFilename(title) {
  * @returns {string}
  */
 export function getNotePreview(content, maxLength = 48) {
-    const singleLine = (content || '').replace(/\s+/g, ' ').trim();
+    const singleLine = richToPlainText(content || '').replace(/\s+/g, ' ').trim();
     if (!singleLine) return 'Empty note';
     return singleLine.length > maxLength ? `${singleLine.slice(0, maxLength - 1)}…` : singleLine;
 }
