@@ -2,11 +2,13 @@
   "name": "notepad-app",
   "version": "1.0.0",
   "private": true,
+  "description": "Offline-capable notes app with WhatsApp formatting and cloud sync.",
+  "author": "Torag",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node server/index.mjs",
-    "dev": "npm run build && node server/index.mjs",
+    "dev": "node scripts/build.mjs --dev && node server/index.mjs",
     "db:migrate": "node server/migrate.mjs",
     "test": "node --test"
   },
@@ -19,7 +21,6 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
-    "@types/pg": "^8.23.1",
     "esbuild": "^0.28.0"
   },
   "engines": {

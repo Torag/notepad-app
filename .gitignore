@@ -1,4 +1,16 @@
-.neon
+# Settings with secrets; .env.example only lists the names
+.env
+.env.*
+!.env.example
+
 node_modules/
-.env.local
 dist/
+.neon
+
+# Logs, test reports and temporary files
+*.log
+coverage/
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
