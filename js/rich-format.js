@@ -47,6 +47,10 @@ function decodeBasicEntities(text) {
         .replace(/&amp;/gi, '&');
 }
 
+// "Increase indent" makes a <blockquote> with this style; without it, it would turn into a quote
+const INDENT_STYLE = 'margin: 0 0 0 40px; border: none; padding: 0px';
+const isIndent = (tag, style) => tag === 'blockquote' && /^\s*margin:\s*0(?:px)? 0(?:px)? 0(?:px)? 40px\s*;/i.test(style || '');
+
 function sanitizeStyle(rawStyle) {
     if (!rawStyle) return '';
     const kept = [];
@@ -99,7 +103,7 @@ export function sanitizeRichHtml(html) {
         const safeAttrs = [];
 
         if (attrs.has('style')) {
-            const safeStyle = sanitizeStyle(attrs.get('style'));
+            const safeStyle = isIndent(tag, attrs.get('style')) ? INDENT_STYLE : sanitizeStyle(attrs.get('style'));
             if (safeStyle) safeAttrs.push(`style="${escapeHtml(safeStyle)}"`);
         }
 
@@ -209,7 +213,11 @@ export function sanitizePastedHtml(html) {
 }
 
 export function editorHtmlToStoredContent(html) {
-    const sanitized = sanitizeRichHtml(html).trim();
+    // Browsers put a new list inside the paragraph; read back, that would add an empty line on both sides
+    const sanitized = sanitizeRichHtml(html)
+        .replace(/<p(?: [^<>]*)?>(<[uo]l\b)/g, '$1')
+        .replace(/(<\/[uo]l>)<\/p>/g, '$1')
+        .trim();
     if (!sanitized) return '';
     const plain = htmlToPlainText(sanitized);
     if (!plain && !/<hr\b/i.test(sanitized)) return '';
@@ -405,7 +413,7 @@ export function richToWhatsApp(content) {
     const endLine = () => {
         let prefix = '';
         for (const el of open) {
-            if (el.tag === 'blockquote') prefix += '> ';
+            if (el.quote) prefix += '> ';
             if (el.tag !== 'li') continue;
             prefix += el.marker;
             // Later lines of the same item are only indented
@@ -429,7 +437,7 @@ export function richToWhatsApp(content) {
         open.pop();
         if (el.tag === 'pre') lines.push(`${quotePrefix()}\`\`\``);
     };
-    const quotePrefix = () => '> '.repeat(open.filter((el) => el.tag === 'blockquote').length);
+    const quotePrefix = () => '> '.repeat(open.filter((el) => el.quote).length);
 
     for (const [token, slash, rawTag, attrText] of html.matchAll(/<(\/?)([a-z][a-z0-9]*)([^<>]*)>|[^<>]+/gi)) {
         if (!rawTag) {
@@ -460,6 +468,7 @@ export function richToWhatsApp(content) {
             if (BLOCK_TAGS.has(tag)) endLineIfUsed();
             const el = { tag, style: styleInside(tag, attrText, current().style) };
             const attrs = parseAttributes(attrText);
+            el.quote = tag === 'blockquote' && !isIndent(tag, attrs.get('style'));
             if (tag === 'ol') el.next = Number(attrs.get('start') || 1);
             if (tag === 'li') {
                 const list = open.findLast((o) => o.tag === 'ol' || o.tag === 'ul');

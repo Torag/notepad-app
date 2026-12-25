@@ -159,6 +159,64 @@ export function applyWhatsAppFormat(text, start, end, format) {
     return toggleLineFormat(text, start, end, format);
 }
 
+/** `mono`, ==highlight==, *bold*, _italic_, ~strike~ and web addresses. */
+const INLINE_TOKENS =
+    /(`[^`\n]+`|==(?!\s)[^\n]+?(?<!\s)==|\*(?!\s)[^\n*]+?(?<!\s)\*|_(?!\s)[^\n_]+?(?<!\s)_|~(?!\s)[^\n~]+?(?<!\s)~|https?:\/\/[^\s<>"']+)/g;
+
+const LINE_PREFIXES = {
+    bullet: /^\s*[-*]\s/,
+    numbered: /^\s*\d+\.\s/,
+    quote: /^\s*>\s/,
+};
+
+function addInlineFormats(found, text, start, end) {
+    for (const match of text.matchAll(INLINE_TOKENS)) {
+        const token = match[0];
+        const from = match.index;
+        const to = from + token.length;
+        const inside = start === end ? start > from && start < to : start >= from && end <= to;
+        if (!inside) continue;
+        const format = Object.keys(INLINE_MARKERS).find((name) => token.startsWith(INLINE_MARKERS[name]));
+        if (!format) return;
+        found.add(format);
+        if (format === 'mono') return;
+        const size = INLINE_MARKERS[format].length;
+        const inner = token.slice(size, -size);
+        const clamp = (pos) => Math.min(Math.max(pos - from - size, 0), inner.length);
+        addInlineFormats(found, inner, clamp(start), clamp(end));
+        return;
+    }
+}
+
+/**
+ * Which formats apply at the cursor or to the whole selection.
+ * @param {string} text
+ * @param {number} start
+ * @param {number} end
+ * @returns {Set<string>}
+ */
+export function getActiveWhatsAppFormats(text, start, end) {
+    const found = new Set();
+    const lineStart = text.slice(0, start).lastIndexOf('\n') + 1;
+    const lastChar = end > start && text[end - 1] === '\n' ? end - 1 : end;
+    const nextBreak = text.indexOf('\n', lastChar);
+    const block = text.slice(lineStart, nextBreak === -1 ? text.length : nextBreak);
+
+    const fencesBefore = text.slice(0, lineStart).split('\n').filter((line) => line.trim().startsWith('```')).length;
+    if (fencesBefore % 2 === 1 || block.trim().startsWith('```')) return found.add('mono');
+
+    const lines = block.split('\n').filter((line) => line.trim());
+    for (const [format, prefix] of Object.entries(LINE_PREFIXES)) {
+        if (lines.length > 0 && lines.every((line) => prefix.test(line))) found.add(format);
+    }
+    if (!block.includes('\n')) {
+        const prefix = Object.values(LINE_PREFIXES).map((p) => block.match(p)?.[0].length ?? 0).find(Boolean) ?? 0;
+        const offset = lineStart + prefix;
+        addInlineFormats(found, block.slice(prefix), Math.max(0, start - offset), Math.max(0, lastChar - offset));
+    }
+    return found;
+}
+
 /**
  * Handle Enter inside bulleted, numbered, or quote lines.
  * Returns null if normal Enter behavior should proceed.
@@ -216,8 +274,7 @@ export function handleListEnter(text, cursorPos) {
 
 function appendFormattedInline(parent, lineText) {
     // Parse `mono`, ==highlight==, *bold*, _italic_, ~strike~, and https:// URLs safely with DOM nodes (no innerHTML)
-    const tokenRegex =
-        /(`[^`\n]+`|==(?!\s)[^\n]+?(?<!\s)==|\*(?!\s)[^\n*]+?(?<!\s)\*|_(?!\s)[^\n_]+?(?<!\s)_|~(?!\s)[^\n~]+?(?<!\s)~|https?:\/\/[^\s<>"']+)/g;
+    const tokenRegex = new RegExp(INLINE_TOKENS);
     let lastIdx = 0;
     let match;
 

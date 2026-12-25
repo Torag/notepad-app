@@ -4,6 +4,7 @@ const DEFAULT_PREFS = Object.freeze({
     fontSize: 'md',
     mono: false,
     zen: false,
+    narrow: false,
     customBg: '',
     customText: '',
 });
@@ -24,7 +25,7 @@ function normalizeHexColor(value) {
 }
 
 /**
- * Manage editor preferences (font size, monospace font, focus/zen mode, custom colors).
+ * Manage editor preferences (font size, monospace font, focus/zen mode, line width, custom colors).
  */
 export function createPrefsManager() {
     let prefs = { ...DEFAULT_PREFS };
@@ -36,6 +37,7 @@ export function createPrefsManager() {
                 fontSize: ['sm', 'md', 'lg'].includes(saved.fontSize) ? saved.fontSize : 'md',
                 mono: Boolean(saved.mono),
                 zen: Boolean(saved.zen),
+                narrow: Boolean(saved.narrow),
                 customBg: normalizeHexColor(saved.customBg),
                 customText: normalizeHexColor(saved.customText),
             };
@@ -48,6 +50,7 @@ export function createPrefsManager() {
         root.setAttribute('data-editor-size', prefs.fontSize);
         root.setAttribute('data-editor-mono', String(prefs.mono));
         root.setAttribute('data-zen', String(prefs.zen));
+        root.setAttribute('data-narrow', String(prefs.narrow));
 
         const hasCustom = Boolean(prefs.customBg || prefs.customText);
         root.setAttribute('data-custom-colors', String(hasCustom));
@@ -105,6 +108,7 @@ export function createVoiceDictation({ button, onTranscript, onStatus }) {
     function stop() {
         if (recognition && listening) {
             recognition.stop();
+            onStatus('Voice input stopped');
         }
         listening = false;
         button.setAttribute('aria-pressed', 'false');
@@ -139,13 +143,18 @@ export function createVoiceDictation({ button, onTranscript, onStatus }) {
             }
         };
 
-        recognition.onerror = () => {
+        recognition.onerror = (event) => {
             listening = false;
             button.setAttribute('aria-pressed', 'false');
-            onStatus('Voice input stopped');
+            onStatus(
+                event.error === 'not-allowed' || event.error === 'audio-capture'
+                    ? 'Microphone is blocked or missing'
+                    : 'Voice input stopped'
+            );
         };
 
         recognition.onend = () => {
+            if (listening) onStatus('Voice input stopped');
             listening = false;
             button.setAttribute('aria-pressed', 'false');
         };

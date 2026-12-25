@@ -122,6 +122,17 @@ export function createTodosStore() {
         return done.length > 0;
     }
 
+    /** Bring deleted tasks back, for Undo. */
+    function restoreTodos(ids) {
+        const deleted = ids.map((id) => collection.get(id)).filter((t) => t?.deletedAt);
+        for (const t of deleted) {
+            collection.touch(t);
+            t.deletedAt = null;
+        }
+        if (deleted.length > 0) collection.commit();
+        return deleted.length;
+    }
+
     function getDueReminders(now = Date.now()) {
         return activeTodos().filter(
             (t) => !t.completed && t.dueAt !== null && t.notifiedAt === null && t.dueAt <= now
@@ -157,6 +168,7 @@ export function createTodosStore() {
         markNotified,
         deleteTodo,
         clearCompleted,
+        restoreTodos,
         getDueReminders,
         mergeRemoteTodos,
         importTodos,

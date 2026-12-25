@@ -87,7 +87,7 @@ export function storageSetJSON(key, value) {
 }
 
 /**
- * Resolve the initial theme from storage or OS preference.
+ * Resolve the initial theme: the saved choice, or dark.
  * @returns {'light'|'dark'|'cmd'}
  */
 export function resolveInitialTheme() {
@@ -95,9 +95,5 @@ export function resolveInitialTheme() {
     if (saved === 'dark' || saved === 'light' || saved === 'cmd') {
         return saved;
     }
-    const prefersDark =
-        typeof window !== 'undefined' &&
-        window.matchMedia &&
-        window.matchMedia('(prefers-color-scheme: dark)').matches;
-    return prefersDark ? 'dark' : 'light';
+    return 'dark';
 }

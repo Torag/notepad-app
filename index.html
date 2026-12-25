@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="A lightweight, offline-capable multi-note web app with cloud sync, WhatsApp formatting, reminders, and search & replace.">
-    <meta name="theme-color" content="#0066cc" id="themeColorMeta">
+    <meta name="theme-color" content="#0b0d11" id="themeColorMeta">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <title>Notepad</title>
@@ -15,6 +15,65 @@
     <script type="module" src="js/app.js"></script>
 </head>
 <body>
+    <svg class="icon-sprite" aria-hidden="true">
+        <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+        <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3a2 2 0 0 1 0-2.8l9.6-9.6a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+        <symbol id="i-tasks" viewBox="0 0 24 24"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+        <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/></symbol>
+        <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+        <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".6" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".6" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".6" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".6" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1a1.6 1.6 0 0 1 1.7-1.7h2a5.5 5.5 0 0 0 5.5-5.5C22 6 17.5 2 12 2Z"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/></symbol>
+        <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+        <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4Z"/><path d="M7.5 7.5h.01"/></symbol>
+        <symbol id="i-note" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h8"/><path d="M8 17h5"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z"/></symbol>
+        <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.2 6.8a2.8 2.8 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8L2 21.4a.5.5 0 0 0 .6.6L7 20.7a2 2 0 0 0 .8-.5Z"/><path d="m15 5 4 4"/></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
+        <symbol id="i-redo" viewBox="0 0 24 24"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></symbol>
+        <symbol id="i-bold" viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></symbol>
+        <symbol id="i-italic" viewBox="0 0 24 24"><path d="M19 4h-9"/><path d="M14 20H5"/><path d="M15 4 9 20"/></symbol>
+        <symbol id="i-underline" viewBox="0 0 24 24"><path d="M6 4v6a6 6 0 0 0 12 0V4"/><path d="M4 20h16"/></symbol>
+        <symbol id="i-strike" viewBox="0 0 24 24"><path d="M16 4H9a3 3 0 0 0-2.8 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><path d="M4 12h16"/></symbol>
+        <symbol id="i-text-color" viewBox="0 0 24 24"><path d="m6 16 6-12 6 12"/><path d="M8 12h8"/></symbol>
+        <symbol id="i-highlighter" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></symbol>
+        <symbol id="i-align-left" viewBox="0 0 24 24"><path d="M21 6H3"/><path d="M15 12H3"/><path d="M17 18H3"/></symbol>
+        <symbol id="i-align-center" viewBox="0 0 24 24"><path d="M21 6H3"/><path d="M17 12H7"/><path d="M19 18H5"/></symbol>
+        <symbol id="i-align-right" viewBox="0 0 24 24"><path d="M21 6H3"/><path d="M21 12H9"/><path d="M21 18H7"/></symbol>
+        <symbol id="i-align-justify" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/></symbol>
+        <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/></symbol>
+        <symbol id="i-list-ordered" viewBox="0 0 24 24"><path d="M10 6h11"/><path d="M10 12h11"/><path d="M10 18h11"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></symbol>
+        <symbol id="i-outdent" viewBox="0 0 24 24"><path d="M21 12H11"/><path d="M21 18H11"/><path d="M21 6H11"/><path d="m7 8-4 4 4 4"/></symbol>
+        <symbol id="i-indent" viewBox="0 0 24 24"><path d="M21 12H11"/><path d="M21 18H11"/><path d="M21 6H11"/><path d="m3 8 4 4-4 4"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+        <symbol id="i-minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+        <symbol id="i-clear-format" viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M5 20h6"/><path d="M13 4 8 20"/><path d="m15 15 5 5"/><path d="m20 15-5 5"/></symbol>
+        <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+        <symbol id="i-quote" viewBox="0 0 24 24"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></symbol>
+        <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+        <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+        <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+        <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+        <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
+        <symbol id="i-whole-word" viewBox="0 0 24 24"><circle cx="7" cy="12" r="3"/><path d="M10 9v6"/><circle cx="17" cy="12" r="3"/><path d="M14 7v8"/><path d="M22 17v1c0 .5-.5 1-1 1H3c-.5 0-1-.5-1-1v-1"/></symbol>
+        <symbol id="i-case" viewBox="0 0 24 24"><path d="m3 15 4-8 4 8"/><path d="M4 13h6"/><circle cx="18" cy="12" r="3"/><path d="M21 9v6"/></symbol>
+        <symbol id="i-narrow" viewBox="0 0 24 24"><path d="M2 12h7"/><path d="m5 8 4 4-4 4"/><path d="M22 12h-7"/><path d="m19 8-4 4 4 4"/><path d="M12 4v16"/></symbol>
+        <symbol id="i-command" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
+        <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.9 15.5A2 2 0 0 0 8.5 14l-6.1-1.6a.5.5 0 0 1 0-1L8.5 10A2 2 0 0 0 9.9 8.5l1.6-6.1a.5.5 0 0 1 1 0L14 8.5A2 2 0 0 0 15.5 10l6.1 1.5a.5.5 0 0 1 0 1L15.5 14a2 2 0 0 0-1.5 1.5l-1.5 6.1a.5.5 0 0 1-1 0Z"/></symbol>
+        <symbol id="i-template" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="1"/><rect x="3" y="14" width="9" height="7" rx="1"/><rect x="16" y="14" width="5" height="7" rx="1"/></symbol>
+        <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></symbol>
+    </svg>
+
     <section class="notepad" aria-label="Notepad application">
         <header class="header">
             <div class="header-left">
@@ -26,21 +85,7 @@
                     aria-expanded="true"
                     aria-controls="notesSidebar"
                     title="Toggle notes sidebar (Ctrl+B)"
-                >
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3" y="3" width="18" height="18" rx="2"/>
-                        <line x1="9" y1="3" x2="9" y2="21"/>
-                    </svg>
-                </button>
-
-                <div class="app-brand" aria-hidden="true">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                        <polyline points="14 2 14 8 20 8"/>
-                        <line x1="8" y1="13" x2="16" y2="13"/>
-                        <line x1="8" y1="17" x2="13" y2="17"/>
-                    </svg>
-                </div>
+                ><svg class="icon ic" aria-hidden="true"><use href="#i-panel"/></svg></button>
 
                 <label for="noteTitleInput" class="sr-only">Active note title</label>
                 <input
@@ -57,69 +102,42 @@
                 <select id="noteTagSelect" class="tag-select" title="Assign note tag">
                     <option value="">No tag</option>
                 </select>
+
+                <!-- Short form of the full messages in the status bar, which screen readers announce -->
+                <span id="saveChip" class="save-chip" data-state="saved" aria-hidden="true">
+                    <span class="save-chip-dot"></span><span id="saveChipLabel" class="save-chip-label">Saved</span>
+                </span>
+            </div>
+
+            <div id="formatModeGroup" class="format-mode-switch" role="group" aria-label="Formatting type">
+                <button type="button" class="format-mode-btn" data-format-mode="doc" aria-pressed="true" title="Rich text, like Word or Google Docs">Text</button>
+                <button type="button" class="format-mode-btn" data-format-mode="whatsapp" aria-pressed="false" title="WhatsApp formatting (*bold* _italic_ ~strike~)">WhatsApp</button>
             </div>
 
             <div class="toolbar" role="toolbar" aria-label="Editor actions">
-                <button type="button" id="saveBtn" class="btn" title="Download note as .txt (Ctrl+S)">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
-                        <polyline points="17 21 17 13 7 13 7 21"/>
-                        <polyline points="7 3 7 8 15 8"/>
-                    </svg>
-                    <span class="btn-label">Save</span>
-                </button>
+                <button type="button" id="searchBtn" class="icon-btn" aria-label="Search and replace" title="Search &amp; replace (Ctrl+F)"><svg class="icon ic" aria-hidden="true"><use href="#i-search"/></svg></button>
+                <button type="button" id="previewBtn" class="icon-btn" aria-label="WhatsApp preview" aria-pressed="false" title="WhatsApp preview"><svg class="icon ic" aria-hidden="true"><use href="#i-eye"/></svg></button>
+                <button type="button" id="tasksBtn" class="icon-btn" aria-label="Tasks and reminders" aria-expanded="false" aria-controls="tasksDrawer" title="Tasks &amp; reminders"><svg class="icon ic" aria-hidden="true"><use href="#i-tasks"/></svg><span id="tasksBadge" class="tasks-badge" hidden>0</span></button>
+                <button type="button" id="voiceBtn" class="icon-btn" aria-label="Voice dictation" aria-pressed="false" title="Voice dictation" hidden><svg class="icon ic" aria-hidden="true"><use href="#i-mic"/></svg></button>
 
-                <button type="button" id="clearBtn" class="btn btn-secondary" title="Clear current note">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="3 6 5 6 21 6"/>
-                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
-                        <path d="M10 11v6"/>
-                        <path d="M14 11v6"/>
-                        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-                    </svg>
-                    <span class="btn-label">Clear</span>
-                </button>
+                <span class="toolbar-sep" aria-hidden="true"></span>
 
-                <button type="button" id="searchBtn" class="btn btn-secondary" title="Find & Replace (Ctrl+F)">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="11" cy="11" r="8"/>
-                        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                    </svg>
-                    <span class="btn-label">Search</span>
-                </button>
+                <button type="button" id="saveBtn" class="icon-btn" aria-label="Download note as .txt" title="Download as .txt (Ctrl+S)"><svg class="icon ic" aria-hidden="true"><use href="#i-download"/></svg></button>
+                <button type="button" id="clearBtn" class="icon-btn" aria-label="Clear current note" title="Clear current note"><svg class="icon ic" aria-hidden="true"><use href="#i-eraser"/></svg></button>
+                <button type="button" id="shareBtn" class="icon-btn" aria-label="Share note link" title="Share note link"><svg class="icon ic" aria-hidden="true"><use href="#i-share"/></svg></button>
 
-                <button type="button" id="previewBtn" class="btn btn-secondary" aria-pressed="false" title="Toggle formatted preview">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                        <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                    <span class="btn-label">Preview</span>
-                </button>
+                <span class="toolbar-sep" aria-hidden="true"></span>
 
-                <button type="button" id="tasksBtn" class="btn btn-secondary" aria-expanded="false" aria-controls="tasksDrawer" title="To-Do list & reminders">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M9 11l3 3L22 4"/>
-                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                    </svg>
-                    <span class="btn-label">Tasks</span>
-                    <span id="tasksBadge" class="tasks-badge" hidden>0</span>
+                <button type="button" id="installBtn" class="btn btn-secondary" aria-label="Install app" title="Install Notepad app" hidden><svg class="icon ic" aria-hidden="true"><use href="#i-download"/></svg><span class="btn-label">Install</span></button>
+                <button type="button" id="darkModeBtn" class="icon-btn" aria-label="Switch theme" aria-pressed="false" title="Cycle theme (Light / Dark / Command Line)">
+                    <svg id="moonIcon" class="icon ic" aria-hidden="true"><use href="#i-palette"/></svg>
+                    <svg id="sunIcon" class="icon ic" aria-hidden="true" hidden><use href="#i-sun"/></svg>
+                    <svg id="cmdIcon" class="icon ic" aria-hidden="true" hidden><use href="#i-terminal"/></svg>
                 </button>
-
-                <button
-                    type="button"
-                    id="voiceBtn"
-                    class="icon-btn"
-                    aria-label="Voice dictation"
-                    aria-pressed="false"
-                    title="Voice dictation"
-                    hidden
-                >
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-                        <line x1="12" y1="19" x2="12" y2="23"/>
-                        <line x1="8" y1="23" x2="16" y2="23"/>
-                    </svg>
+                <button type="button" id="accountBtn" class="btn btn-secondary account-btn" title="Account &amp; cloud sync">
+                    <span id="syncDot" class="sync-dot" data-state="signed-out" aria-hidden="true"></span>
+                    <svg class="icon ic" aria-hidden="true"><use href="#i-user"/></svg>
+                    <span id="accountBtnLabel" class="btn-label">Sign In</span>
                 </button>
 
                 <div class="dropdown">
@@ -131,140 +149,73 @@
                         aria-haspopup="true"
                         aria-expanded="false"
                         aria-controls="moreMenu"
-                        title="More tools & Command Palette (Ctrl+K)"
-                    >
-                        <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <circle cx="12" cy="5" r="2"/>
-                            <circle cx="12" cy="12" r="2"/>
-                            <circle cx="12" cy="19" r="2"/>
-                        </svg>
-                    </button>
+                        title="More tools"
+                    ><svg class="icon ic" aria-hidden="true"><use href="#i-more"/></svg></button>
                     <div id="moreMenu" class="submenu more-submenu" role="menu" aria-labelledby="moreMenuBtn" hidden>
-                        <button type="button" class="submenu-item" role="menuitem" data-tool="command">Command Palette (Ctrl+K)</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-tool="ai">AI Rewrite &amp; Summary</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-tool="templates">WhatsApp Templates</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-tool="tags">Manage Tags</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-tool="share">Share Note Link</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-tool="import">Import .txt / .md</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-tool="export-doc">Export Word (.doc)</button>
-                        <button type="button" class="submenu-item" role="menuitem" data-tool="settings">Editor Settings</button>
-                        <button type="button" class="submenu-item phone-only" role="menuitem" data-tool="theme">Switch Theme</button>
-                        <button type="button" class="submenu-item phone-only" role="menuitem" data-tool="clear">Clear Note</button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="command"><svg class="icon ic" aria-hidden="true"><use href="#i-command"/></svg><span>Command Palette</span><kbd>Ctrl+K</kbd></button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="ai"><svg class="icon ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span>AI Rewrite &amp; Summary</span></button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="templates"><svg class="icon ic" aria-hidden="true"><use href="#i-template"/></svg><span>WhatsApp Templates</span></button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="tags"><svg class="icon ic" aria-hidden="true"><use href="#i-tag"/></svg><span>Manage Tags</span></button>
+                        <div class="submenu-sep" role="separator"></div>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="share"><svg class="icon ic" aria-hidden="true"><use href="#i-share"/></svg><span>Share Note Link</span></button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="import"><svg class="icon ic" aria-hidden="true"><use href="#i-import"/></svg><span>Import .txt / .md</span></button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="export-doc"><svg class="icon ic" aria-hidden="true"><use href="#i-note"/></svg><span>Export Word (.doc)</span></button>
+                        <button type="button" class="submenu-item phone-only" role="menuitem" data-tool="save"><svg class="icon ic" aria-hidden="true"><use href="#i-download"/></svg><span>Download .txt</span></button>
+                        <div class="submenu-sep" role="separator"></div>
+                        <button type="button" class="submenu-item phone-only" role="menuitem" data-tool="voice"><svg class="icon ic" aria-hidden="true"><use href="#i-mic"/></svg><span>Voice Dictation</span></button>
+                        <button type="button" class="submenu-item phone-only" role="menuitem" data-tool="theme"><svg class="icon ic" aria-hidden="true"><use href="#i-palette"/></svg><span>Switch Theme</span></button>
+                        <button type="button" class="submenu-item" role="menuitem" data-tool="settings"><svg class="icon ic" aria-hidden="true"><use href="#i-settings"/></svg><span>Editor Settings</span></button>
+                        <button type="button" class="submenu-item phone-only danger" role="menuitem" data-tool="clear"><svg class="icon ic" aria-hidden="true"><use href="#i-eraser"/></svg><span>Clear Note</span></button>
                     </div>
                 </div>
                 <input type="file" id="importNoteInput" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
-
-                <button type="button" id="accountBtn" class="btn btn-secondary" title="Sign in & cloud sync">
-                    <span id="syncDot" class="sync-dot" data-state="signed-out" aria-hidden="true"></span>
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                        <circle cx="12" cy="7" r="4"/>
-                    </svg>
-                    <span id="accountBtnLabel" class="btn-label">Sign In</span>
-                </button>
-
-                <button type="button" id="installBtn" class="btn btn-secondary" title="Install Notepad app" hidden>
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                        <polyline points="7 10 12 15 17 10"/>
-                        <line x1="12" y1="15" x2="12" y2="3"/>
-                    </svg>
-                    <span class="btn-label">Install</span>
-                </button>
-
-                <button
-                    type="button"
-                    id="darkModeBtn"
-                    class="icon-btn"
-                    aria-label="Switch theme"
-                    aria-pressed="false"
-                    title="Cycle theme (Light / Dark / Command Line)"
-                >
-                    <svg id="moonIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-                    </svg>
-                    <svg id="sunIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
-                        <circle cx="12" cy="12" r="5"/>
-                        <line x1="12" y1="1" x2="12" y2="3"/>
-                        <line x1="12" y1="21" x2="12" y2="23"/>
-                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
-                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-                        <line x1="1" y1="12" x2="3" y2="12"/>
-                        <line x1="21" y1="12" x2="23" y2="12"/>
-                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
-                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-                    </svg>
-                    <svg id="cmdIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
-                        <polyline points="4 17 10 11 4 5"/>
-                        <line x1="12" y1="19" x2="20" y2="19"/>
-                    </svg>
-                </button>
             </div>
         </header>
 
         <div class="workspace" id="workspace">
             <aside id="notesSidebar" class="sidebar" aria-label="Notes list">
-                <div class="sidebar-header">
-                    <div class="sidebar-tabs" role="tablist" aria-label="Notes view">
-                        <button type="button" id="notesTabBtn" class="sidebar-tab active" role="tab" aria-selected="true">Notes</button>
-                        <button type="button" id="trashTabBtn" class="sidebar-tab" role="tab" aria-selected="false">
-                            Trash <span id="trashBadge" class="trash-badge" hidden>0</span>
-                        </button>
+                <div class="sidebar-inner">
+                    <div class="sidebar-header">
+                        <div class="sidebar-tabs" role="tablist" aria-label="Notes view">
+                            <button type="button" id="notesTabBtn" class="sidebar-tab active" role="tab" aria-selected="true">Notes</button>
+                            <button type="button" id="trashTabBtn" class="sidebar-tab" role="tab" aria-selected="false">Trash <span id="trashBadge" class="trash-badge" hidden>0</span></button>
+                        </div>
+                        <button type="button" id="newNoteBtn" class="btn btn-sm" title="Create a new note"><svg class="icon ic" aria-hidden="true"><use href="#i-plus"/></svg><span>New Note</span></button>
+                        <button type="button" id="emptyTrashBtn" class="btn btn-danger-outline btn-sm" hidden>Empty</button>
                     </div>
-                    <button type="button" id="newNoteBtn" class="btn btn-sm" title="Create a new note">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="12" y1="5" x2="12" y2="19"/>
-                            <line x1="5" y1="12" x2="19" y2="12"/>
-                        </svg>
-                        <span>New</span>
-                    </button>
-                    <button type="button" id="emptyTrashBtn" class="btn btn-danger-outline btn-sm" hidden>Empty</button>
-                </div>
 
-                <div id="sidebarFilters" class="sidebar-search">
-                    <label for="noteFilterInput" class="sr-only">Filter notes</label>
-                    <input
-                        type="search"
-                        id="noteFilterInput"
-                        class="input"
-                        placeholder="Filter notes..."
-                        autocomplete="off"
-                    >
-                    <div class="tag-filter-row">
-                        <label for="tagFilterSelect" class="sr-only">Filter by tag</label>
-                        <select id="tagFilterSelect" class="input tag-filter-select">
-                            <option value="">All tags</option>
-                        </select>
-                        <button type="button" id="manageTagsBtn" class="btn btn-secondary btn-sm tag-manage-btn" title="Create or delete tags" aria-label="Manage tags">
-                            + Tag
-                        </button>
+                    <div id="trashBanner" class="trash-banner" hidden>
+                        <svg class="icon ic" aria-hidden="true"><use href="#i-trash"/></svg>
+                        <p><strong>Trash.</strong> Restore a note to keep it. Deleting it here is permanent.</p>
                     </div>
-                </div>
 
-                <ul id="notesList" class="notes-list"></ul>
+                    <div id="sidebarFilters" class="sidebar-search">
+                        <label for="noteFilterInput" class="sr-only">Filter notes</label>
+                        <div class="input-icon">
+                            <svg class="icon ic" aria-hidden="true"><use href="#i-search"/></svg>
+                            <input type="search" id="noteFilterInput" class="input" placeholder="Search notes" autocomplete="off">
+                        </div>
+                        <div class="tag-filter-row">
+                            <label for="tagFilterSelect" class="sr-only">Filter by tag</label>
+                            <select id="tagFilterSelect" class="input tag-filter-select">
+                                <option value="">All tags</option>
+                            </select>
+                            <button type="button" id="manageTagsBtn" class="icon-btn" title="Create or delete tags" aria-label="Manage tags"><svg class="icon ic" aria-hidden="true"><use href="#i-tag"/></svg></button>
+                        </div>
+                    </div>
+
+                    <ul id="notesList" class="notes-list"></ul>
+                </div>
             </aside>
 
             <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
 
             <div class="editor-shell">
                 <div id="docToolbar" class="doc-toolbar" role="toolbar" aria-label="Formatting">
-                    <div id="formatModeGroup" class="format-mode-switch" role="group" aria-label="Formatting type">
-                        <button type="button" class="format-mode-btn" data-format-mode="doc" aria-pressed="true" title="Word / Google Docs rich formatting">Text</button>
-                        <button type="button" class="format-mode-btn" data-format-mode="whatsapp" aria-pressed="false" title="WhatsApp syntax formatting (*bold*, _italic_, ~strike~)">WhatsApp</button>
-                    </div>
-
-                    <span class="doc-sep" aria-hidden="true"></span>
-
                     <div id="docControls" class="doc-controls">
-                    <button type="button" class="doc-btn" data-doc-cmd="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
-                    </button>
-                    <button type="button" class="doc-btn" data-doc-cmd="redo" title="Redo (Ctrl+Y)" aria-label="Redo">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
-                    </button>
-
+                    <button type="button" class="doc-btn" data-doc-cmd="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="icon ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><svg class="icon ic" aria-hidden="true"><use href="#i-redo"/></svg></button>
                     <span class="doc-sep" aria-hidden="true"></span>
-
                     <label for="docBlockSelect" class="sr-only">Text style</label>
                     <select id="docBlockSelect" class="doc-select" title="Heading &amp; text style">
                         <option value="p">Normal text</option>
@@ -294,82 +245,47 @@
                         <option value="28px">28</option>
                         <option value="36px">36</option>
                     </select>
-
                     <span class="doc-sep" aria-hidden="true"></span>
-
-                    <button type="button" class="doc-btn doc-btn-text" data-doc-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed="false"><strong>B</strong></button>
-                    <button type="button" class="doc-btn doc-btn-text" data-doc-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed="false"><em>I</em></button>
-                    <button type="button" class="doc-btn doc-btn-text" data-doc-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline" aria-pressed="false"><u>U</u></button>
-                    <button type="button" class="doc-btn doc-btn-text" data-doc-cmd="strikeThrough" title="Strikethrough" aria-label="Strikethrough" aria-pressed="false"><s>S</s></button>
-
+                    <button type="button" class="doc-btn" data-doc-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-bold"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-italic"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-underline"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="strikeThrough" title="Strikethrough" aria-label="Strikethrough" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-strike"/></svg></button>
                     <label class="doc-color-btn" title="Text color">
-                        <span class="doc-color-letter">A</span>
+                        <svg class="icon ic" aria-hidden="true"><use href="#i-text-color"/></svg>
                         <span id="docTextColorBar" class="doc-color-bar"></span>
                         <input type="color" id="docTextColorInput" value="#18181b" aria-label="Text color">
                     </label>
                     <label class="doc-color-btn" title="Highlight color">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l-4 4v3h3l4-4"/><path d="M9 11l7-7 5 5-7 7z"/></svg>
+                        <svg class="icon ic" aria-hidden="true"><use href="#i-highlighter"/></svg>
                         <span id="docHighlightColorBar" class="doc-color-bar doc-highlight-bar"></span>
                         <input type="color" id="docHighlightColorInput" value="#fef08a" aria-label="Highlight color">
                     </label>
-
                     <span class="doc-sep" aria-hidden="true"></span>
-
-                    <button type="button" class="doc-btn" data-doc-cmd="justifyLeft" title="Align left" aria-label="Align left" aria-pressed="false">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
-                    </button>
-                    <button type="button" class="doc-btn" data-doc-cmd="justifyCenter" title="Align center" aria-label="Align center" aria-pressed="false">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
-                    </button>
-                    <button type="button" class="doc-btn" data-doc-cmd="justifyRight" title="Align right" aria-label="Align right" aria-pressed="false">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>
-                    </button>
-                    <button type="button" class="doc-btn" data-doc-cmd="justifyFull" title="Justify" aria-label="Justify" aria-pressed="false">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-                    </button>
-
+                    <button type="button" class="doc-btn" data-doc-cmd="justifyLeft" title="Align left" aria-label="Align left" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-align-left"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="justifyCenter" title="Align center" aria-label="Align center" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-align-center"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="justifyRight" title="Align right" aria-label="Align right" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-align-right"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="justifyFull" title="Justify" aria-label="Justify" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-align-justify"/></svg></button>
                     <span class="doc-sep" aria-hidden="true"></span>
-
-                    <button type="button" class="doc-btn" data-doc-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list" aria-pressed="false">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>
-                    </button>
-                    <button type="button" class="doc-btn" data-doc-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list" aria-pressed="false">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
-                    </button>
-                    <button type="button" class="doc-btn" data-doc-cmd="outdent" title="Decrease indent" aria-label="Decrease indent">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="7 8 3 12 7 16"/><line x1="21" y1="12" x2="11" y2="12"/><line x1="21" y1="6" x2="11" y2="6"/><line x1="21" y1="18" x2="11" y2="18"/></svg>
-                    </button>
-                    <button type="button" class="doc-btn" data-doc-cmd="indent" title="Increase indent" aria-label="Increase indent">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 8 7 12 3 16"/><line x1="21" y1="12" x2="11" y2="12"/><line x1="21" y1="6" x2="11" y2="6"/><line x1="21" y1="18" x2="11" y2="18"/></svg>
-                    </button>
-
+                    <button type="button" class="doc-btn" data-doc-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-list"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-list-ordered"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="outdent" title="Decrease indent" aria-label="Decrease indent"><svg class="icon ic" aria-hidden="true"><use href="#i-outdent"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="indent" title="Increase indent" aria-label="Increase indent"><svg class="icon ic" aria-hidden="true"><use href="#i-indent"/></svg></button>
                     <span class="doc-sep" aria-hidden="true"></span>
-
-                    <button type="button" class="doc-btn" id="docLinkBtn" title="Insert link" aria-label="Insert link">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                    </button>
-                    <button type="button" class="doc-btn" data-doc-cmd="insertHorizontalRule" title="Insert divider line" aria-label="Insert divider line">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/></svg>
-                    </button>
-                    <button type="button" class="doc-btn doc-btn-text" id="docClearFormatBtn" title="Clear formatting" aria-label="Clear formatting">T<sub>x</sub></button>
+                    <button type="button" class="doc-btn" id="docLinkBtn" title="Insert link" aria-label="Insert link"><svg class="icon ic" aria-hidden="true"><use href="#i-link"/></svg></button>
+                    <button type="button" class="doc-btn" data-doc-cmd="insertHorizontalRule" title="Insert divider line" aria-label="Insert divider line"><svg class="icon ic" aria-hidden="true"><use href="#i-minus"/></svg></button>
+                    <button type="button" class="doc-btn" id="docClearFormatBtn" title="Clear formatting" aria-label="Clear formatting"><svg class="icon ic" aria-hidden="true"><use href="#i-clear-format"/></svg></button>
                     </div>
 
                     <div id="waControls" class="doc-controls" hidden>
-                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="bold" title="WhatsApp Bold (*text*)"><strong>*B*</strong></button>
-                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="italic" title="WhatsApp Italic (_text_)"><em>_I_</em></button>
-                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="strike" title="WhatsApp Strikethrough (~text~)"><s>~S~</s></button>
-                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="mono" title="WhatsApp Monospace (`text`)"><code>`Code`</code></button>
-                        <button type="button" class="doc-btn doc-btn-text" data-wa-cmd="highlight" title="Highlight (==text==)">==Mark==</button>
+                        <button type="button" class="doc-btn" data-wa-cmd="bold" title="Bold (*text*)" aria-label="Bold" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-bold"/></svg></button>
+                        <button type="button" class="doc-btn" data-wa-cmd="italic" title="Italic (_text_)" aria-label="Italic" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-italic"/></svg></button>
+                        <button type="button" class="doc-btn" data-wa-cmd="strike" title="Strikethrough (~text~)" aria-label="Strikethrough" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-strike"/></svg></button>
+                        <button type="button" class="doc-btn" data-wa-cmd="mono" title="Monospace (`text`)" aria-label="Monospace" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-code"/></svg></button>
+                        <button type="button" class="doc-btn" data-wa-cmd="highlight" title="Highlight (==text==)" aria-label="Highlight" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-highlighter"/></svg></button>
                         <span class="doc-sep" aria-hidden="true"></span>
-                        <button type="button" class="doc-btn" data-wa-cmd="bullet" title="Bulleted list (- item)" aria-label="Bulleted list">
-                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>
-                        </button>
-                        <button type="button" class="doc-btn" data-wa-cmd="numbered" title="Numbered list (1. item)" aria-label="Numbered list">
-                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
-                        </button>
-                        <button type="button" class="doc-btn" data-wa-cmd="quote" title="Quote (> text)" aria-label="Quote">
-                            <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 7H6a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2H4v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Zm10 0h-4a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2h-1v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Z"/></svg>
-                        </button>
+                        <button type="button" class="doc-btn" data-wa-cmd="bullet" title="Bulleted list (- item)" aria-label="Bulleted list" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-list"/></svg></button>
+                        <button type="button" class="doc-btn" data-wa-cmd="numbered" title="Numbered list (1. item)" aria-label="Numbered list" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-list-ordered"/></svg></button>
+                        <button type="button" class="doc-btn" data-wa-cmd="quote" title="Quote (&gt; text)" aria-label="Quote" aria-pressed="false"><svg class="icon ic" aria-hidden="true"><use href="#i-quote"/></svg></button>
                     </div>
                 </div>
 
@@ -382,7 +298,7 @@
                         role="textbox"
                         aria-multiline="true"
                         spellcheck="true"
-                        data-placeholder="Start typing... (Word / Google Docs formatting active, or switch to WhatsApp above)"
+                        data-placeholder="Start writing…"
                     ></div>
                     <div id="waBackdrop" class="editor-backdrop" aria-hidden="true" hidden></div>
                     <div id="caretMirror" class="editor-backdrop caret-mirror" aria-hidden="true" hidden></div>
@@ -390,7 +306,7 @@
                     <textarea
                         id="waEditor"
                         class="textarea wa-textarea"
-                        placeholder="Write with WhatsApp formatting (*bold*, _italic_, ~strike~, `code`, ==highlight==, - list)..."
+                        placeholder="Write a WhatsApp message…"
                         spellcheck="true"
                         hidden
                     ></textarea>
@@ -402,9 +318,9 @@
                         <span class="wa-preview-badge">WhatsApp Preview</span>
                         <div class="wa-preview-actions">
                             <div id="findingsNav" class="findings-nav" role="group" aria-label="Highlights found" hidden>
-                                <button type="button" id="prevFindingBtn" class="findings-btn" aria-label="Previous highlight" title="Previous highlight">&lsaquo;</button>
+                                <button type="button" id="prevFindingBtn" class="findings-btn" aria-label="Previous highlight" title="Previous highlight"><svg class="icon ic" aria-hidden="true"><use href="#i-left"/></svg></button>
                                 <span id="findingsCount" aria-live="polite"></span>
-                                <button type="button" id="nextFindingBtn" class="findings-btn" aria-label="Next highlight" title="Next highlight">&rsaquo;</button>
+                                <button type="button" id="nextFindingBtn" class="findings-btn" aria-label="Next highlight" title="Next highlight"><svg class="icon ic" aria-hidden="true"><use href="#i-right"/></svg></button>
                             </div>
                             <button type="button" id="highlightsBtn" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="highlightsPanel">Highlights</button>
                             <button type="button" id="customizePreviewBtn" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="previewStylePanel">Customize</button>
@@ -461,81 +377,18 @@
                     </div>
                 </div>
 
-                <div
-                    id="formatPill"
-                    class="format-pill"
-                    role="toolbar"
-                    aria-label="Text formatting"
-                    hidden
-                >
-                    <button type="button" class="format-btn" data-format="bold" title="Bold (Ctrl+B)">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/>
-                            <path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="format-btn" data-format="italic" title="Italic (Ctrl+I)">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="19" y1="4" x2="10" y2="4"/>
-                            <line x1="14" y1="20" x2="5" y2="20"/>
-                            <line x1="15" y1="4" x2="9" y2="20"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="format-btn format-btn-text" data-format="underline" data-only-mode="doc" title="Underline (Ctrl+U)"><u>U</u></button>
-                    <button type="button" class="format-btn" data-format="strike" title="Strikethrough">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M16 4H9a3 3 0 0 0-2.83 4"/>
-                            <path d="M14 12a4 4 0 0 1 0 8H6"/>
-                            <line x1="4" y1="12" x2="20" y2="12"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="format-btn" data-format="highlight" title="Highlight" aria-label="Highlight">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M9 11l-4 4v3h3l4-4"/>
-                            <path d="M9 11l7-7 5 5-7 7z"/>
-                            <line x1="3" y1="22" x2="21" y2="22"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="format-btn" data-format="mono" data-only-mode="whatsapp" title="Monospace (`text`)" hidden>
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="8 7 3 12 8 17"/>
-                            <polyline points="16 7 21 12 16 17"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="format-btn" data-format="link" data-only-mode="doc" title="Insert link" aria-label="Insert link">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="format-btn" data-format="numbered" title="Numbered list">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="10" y1="6" x2="21" y2="6"/>
-                            <line x1="10" y1="12" x2="21" y2="12"/>
-                            <line x1="10" y1="18" x2="21" y2="18"/>
-                            <path d="M4 6h1v4"/>
-                            <path d="M4 10h2"/>
-                            <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="format-btn" data-format="bullet" title="Bulleted list">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="9" y1="6" x2="20" y2="6"/>
-                            <line x1="9" y1="12" x2="20" y2="12"/>
-                            <line x1="9" y1="18" x2="20" y2="18"/>
-                            <circle cx="4.5" cy="6" r="1" fill="currentColor"/>
-                            <circle cx="4.5" cy="12" r="1" fill="currentColor"/>
-                            <circle cx="4.5" cy="18" r="1" fill="currentColor"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="format-btn" data-format="quote" data-only-mode="whatsapp" title="Quote (> text)" hidden>
-                        <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M10 7H6a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2H4v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Zm10 0h-4a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v2a2 2 0 0 1-2 2h-1v2h1a4 4 0 0 0 4-4v-8a3 3 0 0 0-3-3Z"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="format-btn" data-format="clear" data-only-mode="doc" title="Clear formatting" aria-label="Clear formatting">
-                        <span style="font-size:0.78rem;font-weight:700;">T<sub>x</sub></span>
-                    </button>
+                <div id="formatPill" class="format-pill" role="toolbar" aria-label="Text formatting" hidden>
+                    <button type="button" class="format-btn" data-format="bold" title="Bold (Ctrl+B)" aria-label="Bold"><svg class="icon ic" aria-hidden="true"><use href="#i-bold"/></svg></button>
+                    <button type="button" class="format-btn" data-format="italic" title="Italic (Ctrl+I)" aria-label="Italic"><svg class="icon ic" aria-hidden="true"><use href="#i-italic"/></svg></button>
+                    <button type="button" class="format-btn" data-format="underline" data-only-mode="doc" title="Underline (Ctrl+U)" aria-label="Underline"><svg class="icon ic" aria-hidden="true"><use href="#i-underline"/></svg></button>
+                    <button type="button" class="format-btn" data-format="strike" title="Strikethrough" aria-label="Strikethrough"><svg class="icon ic" aria-hidden="true"><use href="#i-strike"/></svg></button>
+                    <button type="button" class="format-btn" data-format="highlight" title="Highlight" aria-label="Highlight"><svg class="icon ic" aria-hidden="true"><use href="#i-highlighter"/></svg></button>
+                    <button type="button" class="format-btn" data-format="mono" data-only-mode="whatsapp" title="Monospace (`text`)" aria-label="Monospace" hidden><svg class="icon ic" aria-hidden="true"><use href="#i-code"/></svg></button>
+                    <button type="button" class="format-btn" data-format="link" data-only-mode="doc" title="Insert link" aria-label="Insert link"><svg class="icon ic" aria-hidden="true"><use href="#i-link"/></svg></button>
+                    <button type="button" class="format-btn" data-format="numbered" title="Numbered list" aria-label="Numbered list"><svg class="icon ic" aria-hidden="true"><use href="#i-list-ordered"/></svg></button>
+                    <button type="button" class="format-btn" data-format="bullet" title="Bulleted list" aria-label="Bulleted list"><svg class="icon ic" aria-hidden="true"><use href="#i-list"/></svg></button>
+                    <button type="button" class="format-btn" data-format="quote" data-only-mode="whatsapp" title="Quote (&gt; text)" aria-label="Quote" hidden><svg class="icon ic" aria-hidden="true"><use href="#i-quote"/></svg></button>
+                    <button type="button" class="format-btn" data-format="clear" data-only-mode="doc" title="Clear formatting" aria-label="Clear formatting"><svg class="icon ic" aria-hidden="true"><use href="#i-clear-format"/></svg></button>
 
                     <span class="pill-divider" aria-hidden="true"></span>
 
@@ -547,10 +400,9 @@
                             aria-haspopup="true"
                             aria-expanded="false"
                             aria-controls="pillCaseMenu"
+                            aria-label="Change text case"
                             title="Change text case"
-                        >
-                            Aa
-                        </button>
+                        >Aa</button>
                         <div id="pillCaseMenu" class="submenu pill-submenu" role="menu" aria-labelledby="pillCaseBtn" hidden>
                             <button type="button" class="submenu-item" role="menuitem" data-case="sentence">Sentence case</button>
                             <button type="button" class="submenu-item" role="menuitem" data-case="lower">lower case</button>
@@ -559,9 +411,7 @@
                         </div>
                     </div>
 
-                    <button type="button" id="pillAddTaskBtn" class="format-btn format-btn-text" title="Add selection to To-Do list">
-                        +Task
-                    </button>
+                    <button type="button" id="pillAddTaskBtn" class="format-btn" title="Add selection to tasks" aria-label="Add selection to tasks"><svg class="icon ic" aria-hidden="true"><use href="#i-tasks"/></svg></button>
                 </div>
                 </main>
             </div>
@@ -571,7 +421,7 @@
                     <h2 class="sidebar-title">To-Do &amp; Reminders</h2>
                     <div class="tasks-header-actions">
                         <button type="button" id="enableAlertsBtn" class="btn btn-secondary btn-sm" hidden>Enable Alerts</button>
-                        <button type="button" id="closeTasksBtn" class="close-btn" aria-label="Close tasks panel">&times;</button>
+                        <button type="button" id="closeTasksBtn" class="close-btn" aria-label="Close tasks panel"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
                     </div>
                 </div>
 
@@ -611,10 +461,13 @@
                 <span id="lineCount">Lines: 1</span>
                 <span id="cursorPos">Ln 1, Col 1</span>
             </div>
+            <span id="selectionInfo" class="selection-info" hidden></span>
+            <span id="formatHint" class="format-hint" aria-hidden="true"></span>
             <div class="status-right">
                 <span id="syncStatusText" class="status-saved" aria-live="polite">Local only</span>
                 <span class="status-sep" aria-hidden="true">&bull;</span>
                 <span id="saveStatus" class="status-saved" aria-live="polite">Ready</span>
+                <button type="button" id="widthBtn" class="status-btn" aria-label="Narrow text column" aria-pressed="false" title="Narrow text column"><svg class="icon ic" aria-hidden="true"><use href="#i-narrow"/></svg></button>
             </div>
         </footer>
     </section>
@@ -628,39 +481,34 @@
         hidden
     >
         <div id="searchHeader" class="search-header">
+            <svg class="icon ic" aria-hidden="true"><use href="#i-grip"/></svg>
             <h2 id="searchDialogTitle" class="search-title">Search &amp; Replace</h2>
-            <button type="button" id="closeSearchBtn" class="close-btn" aria-label="Close search dialog">&times;</button>
+            <span id="matchInfo" class="match-info" aria-live="polite">No results</span>
+            <button type="button" id="closeSearchBtn" class="close-btn" aria-label="Close search" title="Close (Esc)"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
 
-        <div class="search-field">
-            <label for="searchInput">Find</label>
-            <input type="text" id="searchInput" class="input" placeholder="Search text" autocomplete="off">
-        </div>
-
-        <div class="search-field">
-            <label for="replaceInput">Replace</label>
-            <input type="text" id="replaceInput" class="input" placeholder="Replace with" autocomplete="off">
-        </div>
-
-        <div class="search-options">
-            <div class="checkbox-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="matchCase">
-                    <span>Match case</span>
+        <div class="search-row">
+            <label for="searchInput" class="sr-only">Find</label>
+            <div class="search-box">
+                <input type="text" id="searchInput" class="input" placeholder="Find" autocomplete="off">
+                <label class="search-toggle" title="Match case">
+                    <input type="checkbox" id="matchCase" class="sr-only" aria-label="Match case">
+                    <svg class="icon ic" aria-hidden="true"><use href="#i-case"/></svg>
                 </label>
-                <label class="checkbox-label">
-                    <input type="checkbox" id="wholeWord">
-                    <span>Whole word</span>
+                <label class="search-toggle" title="Whole word">
+                    <input type="checkbox" id="wholeWord" class="sr-only" aria-label="Whole word">
+                    <svg class="icon ic" aria-hidden="true"><use href="#i-whole-word"/></svg>
                 </label>
             </div>
-            <span id="matchInfo" class="match-info" aria-live="polite">No results</span>
+            <button type="button" id="prevMatchBtn" class="icon-btn" aria-label="Previous match" title="Previous match (Shift+Enter)"><svg class="icon ic" aria-hidden="true"><use href="#i-up"/></svg></button>
+            <button type="button" id="nextMatchBtn" class="icon-btn" aria-label="Next match" title="Next match (Enter)"><svg class="icon ic" aria-hidden="true"><use href="#i-down"/></svg></button>
         </div>
 
-        <div class="search-actions">
-            <button type="button" id="prevMatchBtn" class="btn btn-secondary btn-sm" title="Previous match (Shift+Enter)">Prev</button>
-            <button type="button" id="nextMatchBtn" class="btn btn-secondary btn-sm" title="Next match (Enter)">Next</button>
-            <button type="button" id="replaceBtn" class="btn btn-sm">Replace</button>
-            <button type="button" id="replaceAllBtn" class="btn btn-sm">All</button>
+        <div class="search-row">
+            <label for="replaceInput" class="sr-only">Replace with</label>
+            <input type="text" id="replaceInput" class="input" placeholder="Replace with" autocomplete="off">
+            <button type="button" id="replaceBtn" class="btn btn-secondary btn-sm" title="Replace this match (Enter)">Replace</button>
+            <button type="button" id="replaceAllBtn" class="btn btn-secondary btn-sm" title="Replace every match">All</button>
         </div>
     </div>
 
@@ -675,7 +523,7 @@
     >
         <div class="modal-header">
             <h2 id="accountDialogTitle" class="search-title">Account &amp; Cloud Sync</h2>
-            <button type="button" id="closeAccountBtn" class="close-btn" aria-label="Close account dialog">&times;</button>
+            <button type="button" id="closeAccountBtn" class="close-btn" aria-label="Close account dialog"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
 
         <div id="authSignedOutView" class="auth-section">
@@ -882,7 +730,7 @@
     <div id="settingsDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
         <div class="modal-header">
             <h2 id="settingsTitle" class="search-title">Editor Settings &amp; Theme</h2>
-            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
         <div class="form-field">
             <label for="prefTheme">App Theme</label>
@@ -925,13 +773,17 @@
             <input type="checkbox" id="prefZen">
             <span>Focus / Zen mode (hide sidebars)</span>
         </label>
+        <label class="checkbox-label">
+            <input type="checkbox" id="prefNarrow">
+            <span>Narrow text column (shorter lines)</span>
+        </label>
     </div>
 
     <!-- Templates Dialog -->
     <div id="templatesDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="templatesTitle" hidden>
         <div class="modal-header">
             <h2 id="templatesTitle" class="search-title">WhatsApp &amp; Note Templates</h2>
-            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
         <form id="saveTemplateForm" class="todo-due-row">
             <input type="text" id="newTemplateNameInput" class="input" placeholder="Save current note as template..." maxlength="60" required>
@@ -944,7 +796,7 @@
     <div id="tagsDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="tagsDialogTitle" hidden>
         <div class="modal-header">
             <h2 id="tagsDialogTitle" class="search-title">Create &amp; Delete Tags</h2>
-            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
         <form id="createTagForm" class="todo-due-row">
             <input type="text" id="newTagNameInput" class="input" placeholder="New tag name (e.g. Finance)" maxlength="24" required>
@@ -958,7 +810,7 @@
     <div id="shareDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="shareTitle" hidden>
         <div class="modal-header">
             <h2 id="shareTitle" class="search-title">Share Read-Only Link</h2>
-            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
         <p class="modal-help">Generate a public read-only snapshot link for the active note.</p>
         <div id="shareLinkBox" class="form-field" hidden>
@@ -979,7 +831,7 @@
     <div id="aiDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="aiTitle" hidden>
         <div class="modal-header">
             <h2 id="aiTitle" class="search-title">Smart Note Assistant</h2>
-            <button type="button" class="close-btn" data-close-tool aria-label="Close">&times;</button>
+            <button type="button" class="close-btn" data-close-tool aria-label="Close"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
         <div class="modal-actions">
             <button type="button" class="btn btn-secondary btn-sm" data-ai-mode="summarize">Summarize</button>
@@ -1003,8 +855,14 @@
         <div class="reminder-toast-actions">
             <button type="button" id="reminderDoneBtn" class="btn btn-sm">Done</button>
             <button type="button" id="reminderSnoozeBtn" class="btn btn-secondary btn-sm">Snooze 10m</button>
-            <button type="button" id="reminderDismissBtn" class="close-btn" aria-label="Dismiss reminder">&times;</button>
+            <button type="button" id="reminderDismissBtn" class="close-btn" aria-label="Dismiss reminder"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" hidden>
+        <span id="toastText" class="toast-text"></span>
+        <button type="button" id="toastActionBtn" class="toast-action" hidden>Undo</button>
+        <button type="button" id="toastCloseBtn" class="close-btn" aria-label="Dismiss message"><svg class="icon ic" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
 </body>
 </html>

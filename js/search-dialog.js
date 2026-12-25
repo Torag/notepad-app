@@ -129,6 +129,22 @@ export function createSearchController({ getEditor, backdrop, elements, onConten
         }
     }
 
+    /** Moves the search bar below the match it has just found when it would cover it. */
+    function uncoverMatch(match) {
+        const { dialog } = elements;
+        dialog.style.translate = '';
+        if (!match) return;
+        const found = match.getBoundingClientRect();
+        const bar = dialog.getBoundingClientRect();
+        if (found.right < bar.left || found.left > bar.right || found.bottom < bar.top || found.top > bar.bottom) return;
+
+        const gap = 8;
+        const below = found.bottom + gap;
+        const fitsBelow = below + bar.height + gap <= window.innerHeight;
+        const top = fitsBelow ? below : Math.max(gap, found.top - gap - bar.height);
+        dialog.style.translate = `0 ${Math.round(top - bar.top)}px`;
+    }
+
     function refreshMatches(preserveIndex = true) {
         const el = activeEditor();
         if (isTextarea(el)) {
@@ -165,22 +181,41 @@ export function createSearchController({ getEditor, backdrop, elements, onConten
                 el.scrollTop = Math.max(0, activeMarkEl.offsetTop - el.clientHeight / 3);
                 syncBackdropScroll();
             }
+            uncoverMatch(activeMarkEl);
             onCursorChange();
             return;
         }
 
-        const range = createRangeForOffsets(state.segments, match.start, match.end);
-        if (range) {
-            const sel = window.getSelection();
-            if (sel) {
-                sel.removeAllRanges();
-                sel.addRange(range);
-            }
-            scrollRangeIntoView(el, range);
+        keepDialogFocus(() => {
+            const range = selectMatch(match);
+            if (range) scrollRangeIntoView(el, range);
+            uncoverMatch(range);
+            updateMatchInfo();
+            renderHighlights();
+            onCursorChange();
+        });
+    }
+
+    /**
+     * Selecting text in the rich editor moves the keyboard there, and the next Enter would replace
+     * the match with a line break. This gives the keyboard back to the search field or button.
+     */
+    function keepDialogFocus(action) {
+        const focused = document.activeElement;
+        action();
+        if (elements.dialog.contains(focused) && document.activeElement !== focused) {
+            focused.focus({ preventScroll: true });
         }
-        updateMatchInfo();
-        renderHighlights();
-        onCursorChange();
+    }
+
+    function selectMatch(match) {
+        const range = createRangeForOffsets(state.segments, match.start, match.end);
+        const sel = window.getSelection();
+        if (range && sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+        return range;
     }
 
     function getSelectionOffsets(el) {
@@ -349,6 +384,7 @@ export function createSearchController({ getEditor, backdrop, elements, onConten
 
     function clampToViewport() {
         if (elements.dialog.hidden) return;
+        elements.dialog.style.translate = '';
         const rect = elements.dialog.getBoundingClientRect();
         const margin = 8;
         const maxLeft = Math.max(margin, window.innerWidth - rect.width - margin);
@@ -371,6 +407,7 @@ export function createSearchController({ getEditor, backdrop, elements, onConten
             state.drag.offsetX = e.clientX - rect.left;
             state.drag.offsetY = e.clientY - rect.top;
 
+            elements.dialog.style.translate = '';
             elements.dialog.style.right = 'auto';
             elements.dialog.style.left = `${rect.left}px`;
             elements.dialog.style.top = `${rect.top}px`;
@@ -423,12 +460,16 @@ export function createSearchController({ getEditor, backdrop, elements, onConten
 
     function close() {
         if (elements.dialog.hidden) return;
+        const el = activeEditor();
+        const current = state.matches[state.currentMatchIndex];
         elements.dialog.hidden = true;
+        el.focus({ preventScroll: true });
+        // Leave the cursor on the match that was found last
+        if (current && !isTextarea(el)) selectMatch(current);
         state.matches = [];
         state.segments = [];
         state.currentMatchIndex = -1;
         clearHighlights();
-        activeEditor().focus();
     }
 
     function bindEvents() {
@@ -453,8 +494,8 @@ export function createSearchController({ getEditor, backdrop, elements, onConten
         elements.wholeWord.addEventListener('change', () => refreshMatches(false));
         elements.prevMatchBtn.addEventListener('click', findPrevious);
         elements.nextMatchBtn.addEventListener('click', findNext);
-        elements.replaceBtn.addEventListener('click', replaceCurrent);
-        elements.replaceAllBtn.addEventListener('click', replaceAll);
+        elements.replaceBtn.addEventListener('click', () => keepDialogFocus(replaceCurrent));
+        elements.replaceAllBtn.addEventListener('click', () => keepDialogFocus(replaceAll));
 
         elements.searchInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
@@ -467,7 +508,7 @@ export function createSearchController({ getEditor, backdrop, elements, onConten
         elements.replaceInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                replaceCurrent();
+                keepDialogFocus(replaceCurrent);
             }
         });
 

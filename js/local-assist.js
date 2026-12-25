@@ -50,10 +50,11 @@ function extractTasks(text) {
     const lines = text
         .split(/\r?\n/)
         .filter((l) => !/^\s*(?:[-*]\s*)?\[[xX]\]/.test(l))
-        .map((raw) => ({
-            isListItem: LIST_PREFIX.test(raw),
-            line: raw.replace(LIST_PREFIX, '').trim(),
-        }))
+        .flatMap((raw) => {
+            const isListItem = LIST_PREFIX.test(raw);
+            const parts = isListItem ? [raw.replace(LIST_PREFIX, '').trim()] : splitSentences(raw);
+            return parts.map((line) => ({ isListItem, line }));
+        })
         .filter(({ line }) => line.length >= 3 && line.length <= 200);
 
     const likely = lines.filter(({ line, isListItem }) => isListItem || TASK_CUES.test(line));

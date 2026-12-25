@@ -108,3 +108,11 @@ test('deleting an account removes everything that belongs to it', async (t) => {
         assert.equal((await server.db.query(`SELECT 1 FROM ${table}`)).rows.length, 0, table);
     }
 });
+
+test('the app page allows text styles in notes but no inline scripts', async (t) => {
+    const server = await startServer();
+    t.after(() => server.close());
+    const policy = (await fetch(server.base + '/')).headers.get('content-security-policy');
+    assert.match(policy, /style-src-attr 'unsafe-inline'/);
+    assert.match(policy, /script-src 'self';/);
+});

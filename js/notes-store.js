@@ -234,8 +234,15 @@ export function createNotesStore() {
         target.isStarter = false;
         collection.touch(target);
         activeId = target.id;
+        dropUntouchedStarter();
         save();
         return target;
+    }
+
+    /** Whether there is only the empty note that the app starts with. */
+    function isUntouched() {
+        const visible = activeNotes();
+        return visible.length === 1 && isBlankUntitled(visible[0]);
     }
 
     function purgeNote(id) {
@@ -345,6 +352,7 @@ export function createNotesStore() {
         clearTag,
         deleteNote,
         restoreNote,
+        isUntouched,
         purgeNote,
         emptyTrash,
         filterNotes,

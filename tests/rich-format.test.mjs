@@ -115,3 +115,16 @@ test('switching between WhatsApp and Document mode keeps every line', () => {
     const text = '*Title*\n\n> q1\n> *q2*\n\nplain _i_ and ==mark==\nnext\n- a\n- b\n3. c\n4. d\n```\nx < 1\n\n  y\n```\nend';
     assert.equal(richToWhatsApp(rich(whatsAppToRichHtml(text))), text);
 });
+
+test('an indented paragraph stays indented and does not become a quote', () => {
+    const indented = '<blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;"><p>a</p></blockquote>';
+    const stored = editorHtmlToStoredContent(indented);
+    assert.match(contentToEditorHtml(stored), /margin: 0 0 0 40px/);
+    assert.equal(editorHtmlToStoredContent(contentToEditorHtml(stored)), stored);
+    assert.equal(richToWhatsApp(stored), 'a');
+    assert.equal(richToWhatsApp(rich('<blockquote><p>a</p></blockquote>')), '> a');
+});
+
+test('a list made inside a paragraph is stored without empty lines around it', () => {
+    assert.equal(editorHtmlToStoredContent('<p>x</p><p><ul><li>a</li></ul></p>'), rich('<p>x</p><ul><li>a</li></ul>'));
+});

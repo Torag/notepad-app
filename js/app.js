@@ -14,9 +14,15 @@ import { highlightFindings, stripHighlightMarkers } from './highlights.js';
 import { createPreviewStyler } from './preview-style.js';
 import { createSearchController } from './search-dialog.js';
 import { createNeonSyncManager } from './neon-sync.js';
-import { renderWhatsAppPreview, applyWhatsAppFormat, handleListEnter } from './whatsapp-format.js';
+import {
+    applyWhatsAppFormat,
+    getActiveWhatsAppFormats,
+    handleListEnter,
+    renderWhatsAppPreview,
+} from './whatsapp-format.js';
 import { replaceEditorText } from './editor-text.js';
 import { createRangeForOffsets, indexEditorText, offsetOfPoint, replaceRangeText } from './editor-index.js';
+import { createFormatCleaner } from './clear-format.js';
 import {
     RICH_DOC_PREFIX,
     contentToEditorHtml,
@@ -30,6 +36,9 @@ import {
     whatsAppToRichHtml,
 } from './rich-format.js';
 import { closeModal, openModal } from './modal.js';
+import { createIcon } from './icons.js';
+import { createToast } from './toast.js';
+import { initTooltips } from './tooltip.js';
 import { createPrefsManager, createVoiceDictation, EDITOR_COLOR_PRESETS } from './tools-ui.js';
 
 const dom = {
@@ -40,6 +49,7 @@ const dom = {
     trashTabBtn: document.getElementById('trashTabBtn'),
     trashBadge: document.getElementById('trashBadge'),
     newNoteBtn: document.getElementById('newNoteBtn'),
+    trashBanner: document.getElementById('trashBanner'),
     emptyTrashBtn: document.getElementById('emptyTrashBtn'),
     sidebarFilters: document.getElementById('sidebarFilters'),
     noteFilterInput: document.getElementById('noteFilterInput'),
@@ -81,6 +91,11 @@ const dom = {
     charCount: document.getElementById('charCount'),
     lineCount: document.getElementById('lineCount'),
     cursorPos: document.getElementById('cursorPos'),
+    selectionInfo: document.getElementById('selectionInfo'),
+    formatHint: document.getElementById('formatHint'),
+    widthBtn: document.getElementById('widthBtn'),
+    saveChip: document.getElementById('saveChip'),
+    saveChipLabel: document.getElementById('saveChipLabel'),
     saveStatus: document.getElementById('saveStatus'),
     syncStatusText: document.getElementById('syncStatusText'),
     syncDot: document.getElementById('syncDot'),
@@ -177,6 +192,7 @@ const dom = {
     colorPresetGrid: document.getElementById('colorPresetGrid'),
     prefMono: document.getElementById('prefMono'),
     prefZen: document.getElementById('prefZen'),
+    prefNarrow: document.getElementById('prefNarrow'),
     templatesDialog: document.getElementById('templatesDialog'),
     saveTemplateForm: document.getElementById('saveTemplateForm'),
     newTemplateNameInput: document.getElementById('newTemplateNameInput'),
@@ -186,6 +202,7 @@ const dom = {
     newTagNameInput: document.getElementById('newTagNameInput'),
     newTagColorInput: document.getElementById('newTagColorInput'),
     tagsManageList: document.getElementById('tagsManageList'),
+    shareBtn: document.getElementById('shareBtn'),
     shareDialog: document.getElementById('shareDialog'),
     shareLinkBox: document.getElementById('shareLinkBox'),
     shareUrlInput: document.getElementById('shareUrlInput'),
@@ -206,6 +223,12 @@ const todosStore = createTodosStore();
 const templatesStore = createTemplatesStore();
 const tagsStore = createTagsStore();
 const prefs = createPrefsManager();
+const toast = createToast({
+    root: document.getElementById('toast'),
+    text: document.getElementById('toastText'),
+    actionBtn: document.getElementById('toastActionBtn'),
+    closeBtn: document.getElementById('toastCloseBtn'),
+});
 const previewStyler = createPreviewStyler({
     preview: dom.editorPreview,
     toggleBtn: document.getElementById('customizePreviewBtn'),
@@ -222,6 +245,8 @@ let isPreviewMode = false;
 let sidebarTab = 'notes';
 let todoFilter = 'all';
 let activeReminderId = null;
+let waitingReminderIds = [];
+const formatCleaner = createFormatCleaner(dom.editor);
 let editingTodoId = null;
 let activeToolDialog = null;
 let lastAiTasks = [];
@@ -231,6 +256,8 @@ let storageFailed = false;
 let findingIndex = -1;
 let emptyTrashArmed = false;
 let emptyTrashTimer = null;
+let purgeArmedId = null;
+let purgeTimer = null;
 let savedEditorRange = null;
 let changingCase = false;
 let formatMode = storageGet(STORAGE_KEYS.FORMAT_MODE) === 'whatsapp' ? 'whatsapp' : 'doc';
@@ -259,7 +286,7 @@ function applyTheme(theme) {
     dom.darkModeBtn.title = labels[normalized];
     if (dom.prefTheme) dom.prefTheme.value = normalized;
     if (dom.themeColorMeta) {
-        const metaColors = { light: '#0066cc', dark: '#1c1c1f', cmd: '#080d08' };
+        const metaColors = { light: '#eef0f4', dark: '#0b0d11', cmd: '#050a06' };
         dom.themeColorMeta.setAttribute('content', metaColors[normalized]);
     }
 }
@@ -280,6 +307,8 @@ function toggleTheme() {
 
 function setSidebarOpen(open, persist = true) {
     dom.workspace.classList.toggle('sidebar-collapsed', !open);
+    // At once, while the closing animation is still running
+    document.getElementById('notesSidebar').inert = !open;
     dom.sidebarToggleBtn.setAttribute('aria-expanded', String(open));
     dom.sidebarBackdrop.hidden = !(open && isCompactViewport());
     if (persist) {
@@ -335,6 +364,16 @@ function applyFormatModeUI() {
             item.hidden = item.dataset.onlyMode !== formatMode;
         }
     }
+    dom.formatHint.replaceChildren(
+        ...(isWa
+            ? ['*bold*', '_italic_', '~strike~', '`code`', '==mark==']
+            : ['Select text to format', 'Ctrl+K for commands']
+        ).map((hint) => {
+            const el = document.createElement(isWa ? 'code' : 'span');
+            el.textContent = hint;
+            return el;
+        })
+    );
 }
 
 function setFormatMode(nextMode, { convert = true, save = true, focus = false } = {}) {
@@ -401,6 +440,22 @@ function updateCursorPosition() {
     const before = getEditorTextBeforeCursor();
     const { line, column } = getCursorPosition(before, before.length);
     dom.cursorPos.textContent = `Ln ${line}, Col ${column}`;
+    updateSelectionInfo();
+}
+
+function updateSelectionInfo() {
+    let selected = '';
+    if (formatMode === 'whatsapp') {
+        selected = dom.waEditor.value.slice(dom.waEditor.selectionStart, dom.waEditor.selectionEnd);
+    } else {
+        const sel = window.getSelection();
+        if (sel && dom.editor.contains(sel.anchorNode)) selected = sel.toString();
+    }
+    dom.selectionInfo.hidden = !selected;
+    if (selected) {
+        const { words, characters } = computeStats(selected);
+        dom.selectionInfo.textContent = `${words} ${words === 1 ? 'word' : 'words'}, ${characters} selected`;
+    }
 }
 
 function updateStats() {
@@ -413,22 +468,67 @@ function updateStats() {
     updateCursorPosition();
 }
 
-function createActionIcon(pathD) {
-    const svgNS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNS, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '2');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
-    svg.setAttribute('aria-hidden', 'true');
-    for (const d of pathD) {
-        const path = document.createElementNS(svgNS, 'path');
-        path.setAttribute('d', d);
-        svg.appendChild(path);
+/** Message for an empty list, with an optional button that leads out of it. */
+function createEmptyState({ icon, title, text = '', actionLabel = '', onAction = null }) {
+    const li = document.createElement('li');
+    li.className = 'notes-empty';
+    const badge = document.createElement('span');
+    badge.className = 'empty-icon';
+    badge.appendChild(createIcon(icon));
+    const heading = document.createElement('strong');
+    heading.textContent = title;
+    li.append(badge, heading);
+    if (text) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        li.appendChild(p);
     }
-    return svg;
+    if (onAction) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-secondary btn-sm';
+        btn.textContent = actionLabel;
+        btn.addEventListener('click', (e) => {
+            // The list is redrawn, so the click must not go on to the list's own handler
+            e.stopPropagation();
+            onAction();
+        });
+        li.appendChild(btn);
+    }
+    return li;
+}
+
+function createGroupLabel(text) {
+    const li = document.createElement('li');
+    li.className = 'notes-group';
+    li.textContent = text;
+    return li;
+}
+
+function createNoteTime(timestamp) {
+    const time = document.createElement('time');
+    time.className = 'note-item-time';
+    const date = new Date(timestamp);
+    const now = new Date();
+    time.dateTime = date.toISOString();
+    if (date.toDateString() === now.toDateString()) {
+        time.textContent = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } else {
+        const sameYear = date.getFullYear() === now.getFullYear();
+        time.textContent = date.toLocaleDateString([], {
+            day: 'numeric',
+            month: 'short',
+            ...(sameYear ? {} : { year: 'numeric' }),
+        });
+    }
+    return time;
+}
+
+function clearFilters() {
+    dom.noteFilterInput.value = '';
+    dom.tagFilterSelect.value = '';
+    renderNotesList();
+    dom.noteFilterInput.focus();
 }
 
 function resetEmptyTrashArm() {
@@ -440,6 +540,16 @@ function resetEmptyTrashArm() {
     if (dom.emptyTrashBtn) {
         dom.emptyTrashBtn.textContent = 'Empty';
     }
+}
+
+/** The first click on "Delete forever" asks, the second one deletes. */
+function armPurge(noteId) {
+    clearTimeout(purgeTimer);
+    purgeArmedId = noteId;
+    if (noteId) purgeTimer = setTimeout(() => armPurge(null), 3500);
+    if (sidebarTab !== 'trash') return;
+    renderNotesList();
+    if (noteId) dom.notesList.querySelector('.note-action-btn.armed')?.focus();
 }
 
 function updateTrashBadge() {
@@ -461,6 +571,8 @@ function setSidebarTab(tab) {
     dom.trashTabBtn.setAttribute('aria-selected', String(isTrash));
     dom.newNoteBtn.hidden = isTrash;
     dom.sidebarFilters.hidden = isTrash;
+    dom.trashBanner.hidden = !isTrash;
+    dom.workspace.classList.toggle('viewing-trash', isTrash);
     updateTrashBadge();
     renderNotesList();
 }
@@ -472,10 +584,9 @@ function renderNotesList() {
     if (sidebarTab === 'trash') {
         const trashed = store.getTrashedNotes();
         if (trashed.length === 0) {
-            const empty = document.createElement('li');
-            empty.className = 'notes-empty';
-            empty.textContent = 'Trash is empty';
-            fragment.appendChild(empty);
+            fragment.appendChild(
+                createEmptyState({ icon: 'trash', title: 'Trash is empty', text: 'Deleted notes wait here until you restore them.' })
+            );
             dom.notesList.replaceChildren(fragment);
             return;
         }
@@ -508,16 +619,18 @@ function renderNotesList() {
             restoreBtn.dataset.noteId = note.id;
             restoreBtn.title = 'Restore note';
             restoreBtn.setAttribute('aria-label', `Restore ${note.title}`);
-            restoreBtn.appendChild(createActionIcon(['M3 7v6h6', 'M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13']));
+            restoreBtn.appendChild(createIcon('undo'));
 
             const purgeBtn = document.createElement('button');
             purgeBtn.type = 'button';
             purgeBtn.className = 'note-action-btn delete';
             purgeBtn.dataset.action = 'purge';
             purgeBtn.dataset.noteId = note.id;
+            purgeBtn.classList.toggle('armed', purgeArmedId === note.id);
             purgeBtn.title = 'Delete forever';
             purgeBtn.setAttribute('aria-label', `Permanently delete ${note.title}`);
-            purgeBtn.appendChild(createActionIcon(['M3 6h18', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6']));
+            if (purgeArmedId === note.id) purgeBtn.textContent = 'Delete?';
+            else purgeBtn.appendChild(createIcon('trash'));
 
             actions.appendChild(restoreBtn);
             actions.appendChild(purgeBtn);
@@ -534,15 +647,26 @@ function renderNotesList() {
     const filtered = store.filterNotes(dom.noteFilterInput.value, dom.tagFilterSelect.value);
 
     if (filtered.length === 0) {
-        const empty = document.createElement('li');
-        empty.className = 'notes-empty';
-        empty.textContent = 'No matching notes';
-        fragment.appendChild(empty);
+        fragment.appendChild(
+            createEmptyState({
+                icon: 'search',
+                title: 'No matching notes',
+                text: 'Try another word or tag.',
+                actionLabel: 'Clear search',
+                onAction: clearFilters,
+            })
+        );
         dom.notesList.replaceChildren(fragment);
         return;
     }
 
+    const hasPinned = filtered.some((note) => note.pinned);
+    let group = '';
     for (const note of filtered) {
+        const nextGroup = note.pinned ? 'Pinned' : 'Recent';
+        if (hasPinned && nextGroup !== group) fragment.appendChild(createGroupLabel(nextGroup));
+        group = nextGroup;
+
         const li = document.createElement('li');
         const isActive = active && note.id === active.id;
         li.className = isActive ? 'note-item active' : 'note-item';
@@ -561,7 +685,7 @@ function renderNotesList() {
         if (note.pinned) {
             const pinBadge = document.createElement('span');
             pinBadge.className = 'note-pin-badge';
-            pinBadge.textContent = '★';
+            pinBadge.appendChild(createIcon('pin'));
             pinBadge.title = 'Pinned';
             metaRow.appendChild(pinBadge);
         }
@@ -575,12 +699,10 @@ function renderNotesList() {
             const tagPill = document.createElement('span');
             tagPill.className = 'note-tag-pill';
             tagPill.dataset.tag = note.tag;
+            tagPill.title = tagsStore.getTagLabel(note.tag);
             tagPill.textContent = tagsStore.getTagLabel(note.tag);
             const tagColor = tagsStore.getTagColor(note.tag);
-            if (tagColor) {
-                tagPill.style.color = tagColor;
-                tagPill.style.backgroundColor = `color-mix(in srgb, ${tagColor} 16%, transparent)`;
-            }
+            if (tagColor) tagPill.style.setProperty('--tag-color', tagColor);
             metaRow.appendChild(tagPill);
         }
 
@@ -588,22 +710,24 @@ function renderNotesList() {
         previewSpan.className = 'note-item-preview';
         previewSpan.textContent = getNotePreview(note.content);
 
+        const detailRow = document.createElement('span');
+        detailRow.className = 'note-detail-row';
+        detailRow.append(createNoteTime(note.updatedAt), previewSpan);
+
         selectBtn.appendChild(metaRow);
-        selectBtn.appendChild(previewSpan);
+        selectBtn.appendChild(detailRow);
 
         const actions = document.createElement('div');
         actions.className = 'note-item-actions';
 
         const pinBtn = document.createElement('button');
         pinBtn.type = 'button';
-        pinBtn.className = 'note-action-btn';
+        pinBtn.className = note.pinned ? 'note-action-btn pinned' : 'note-action-btn';
         pinBtn.dataset.action = 'pin';
         pinBtn.dataset.noteId = note.id;
         pinBtn.title = note.pinned ? 'Unpin note' : 'Pin note';
         pinBtn.setAttribute('aria-label', `${note.pinned ? 'Unpin' : 'Pin'} ${note.title}`);
-        pinBtn.appendChild(
-            createActionIcon(['M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z'])
-        );
+        pinBtn.appendChild(createIcon('pin'));
 
         const renameBtn = document.createElement('button');
         renameBtn.type = 'button';
@@ -612,9 +736,7 @@ function renderNotesList() {
         renameBtn.dataset.noteId = note.id;
         renameBtn.setAttribute('aria-label', `Rename ${note.title}`);
         renameBtn.title = 'Rename note';
-        renameBtn.appendChild(
-            createActionIcon(['M12 20h9', 'M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z'])
-        );
+        renameBtn.appendChild(createIcon('pencil'));
 
         const deleteBtn = document.createElement('button');
         deleteBtn.type = 'button';
@@ -623,9 +745,7 @@ function renderNotesList() {
         deleteBtn.dataset.noteId = note.id;
         deleteBtn.setAttribute('aria-label', `Move ${note.title} to Trash`);
         deleteBtn.title = 'Move to Trash';
-        deleteBtn.appendChild(
-            createActionIcon(['M3 6h18', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6', 'M9 6V4h6v2'])
-        );
+        deleteBtn.appendChild(createIcon('trash'));
 
         actions.appendChild(pinBtn);
         actions.appendChild(renameBtn);
@@ -634,6 +754,18 @@ function renderNotesList() {
         li.appendChild(selectBtn);
         li.appendChild(actions);
         fragment.appendChild(li);
+    }
+
+    if (store.isUntouched()) {
+        fragment.appendChild(
+            createEmptyState({
+                icon: 'note',
+                title: 'No notes yet',
+                text: 'Start writing, or open a .txt or .md file.',
+                actionLabel: 'Import a file',
+                onAction: () => dom.importNoteInput.click(),
+            })
+        );
     }
 
     dom.notesList.replaceChildren(fragment);
@@ -802,13 +934,47 @@ function updateFormatPillPosition() {
 }
 
 function execDocCommand(command, value = null) {
+    if ((command === 'undo' || command === 'redo') && formatCleaner[command]()) {
+        afterCleanerChange();
+        return;
+    }
     restoreEditorSelection();
     try {
         document.execCommand('styleWithCSS', false, true);
     } catch {
         // Ignore in browsers that reject styleWithCSS
     }
+    // Chrome moves the cursor to the start of the line when it makes a list
+    const sel = window.getSelection();
+    const caret = /^insert(?:Uno|O)rderedList$/.test(command) && sel?.isCollapsed && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+    const caretOffset =
+        caret && dom.editor.contains(caret.startContainer) && caret.startContainer.nodeType === Node.TEXT_NODE
+            ? offsetOfPoint(indexEditorText(dom.editor), caret.startContainer, caret.startOffset)
+            : -1;
     document.execCommand(command, false, value);
+    if (caretOffset >= 0) {
+        const seg = indexEditorText(dom.editor).segments.find(
+            (s) => s.node.nodeType === Node.TEXT_NODE && caretOffset >= s.start && caretOffset <= s.end
+        );
+        if (seg) sel.collapse(seg.node, caretOffset - seg.start);
+    }
+    saveEditorSelection();
+    updateStats();
+    updateToolbarState();
+    scheduleSave();
+    if (isPreviewMode) refreshPreview();
+    if (search.isOpen()) search.refresh();
+}
+
+/** Back to normal text; lists and links stay. Without a selection it clears the current line. */
+function clearFormatting() {
+    restoreEditorSelection();
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !dom.editor.contains(sel.anchorNode)) return;
+    if (formatCleaner.clear(sel.getRangeAt(0))) afterCleanerChange();
+}
+
+function afterCleanerChange() {
     saveEditorSelection();
     updateStats();
     updateToolbarState();
@@ -892,6 +1058,14 @@ function insertLinkPrompt() {
 
 function updateToolbarState() {
     if (!dom.docToolbar) return;
+    if (formatMode === 'whatsapp') {
+        const { value, selectionStart, selectionEnd } = dom.waEditor;
+        const active = getActiveWhatsAppFormats(value, selectionStart, selectionEnd);
+        for (const btn of dom.waControls.querySelectorAll('[data-wa-cmd]')) {
+            btn.setAttribute('aria-pressed', String(active.has(btn.dataset.waCmd)));
+        }
+        return;
+    }
     const inEditor = document.activeElement === dom.editor || Boolean(savedEditorRange);
     for (const btn of dom.docToolbar.querySelectorAll('[data-doc-cmd]')) {
         const cmd = btn.dataset.docCmd;
@@ -911,8 +1085,17 @@ function updateToolbarState() {
         : null;
     if (anchor && dom.docBlockSelect) {
         const block = anchor.closest('h1, h2, h3, blockquote, pre, p, div');
-        const tag = block && block !== dom.editor ? block.tagName.toLowerCase() : 'p';
+        const isIndent = block?.tagName === 'BLOCKQUOTE' && block.style.marginLeft === '40px';
+        const tag = block && block !== dom.editor && !isIndent ? block.tagName.toLowerCase() : 'p';
         dom.docBlockSelect.value = ['h1', 'h2', 'h3', 'blockquote', 'pre'].includes(tag) ? tag : 'p';
+
+        // Without this, picking the value already shown would do nothing for the next selection
+        const plainFont = (name) => name.replace(/["']/g, '').replace(/\s*,\s*/g, ',').toLowerCase();
+        const font = plainFont(document.queryCommandValue('fontName') || '');
+        dom.docFontSelect.value = [...dom.docFontSelect.options].find((o) => o.value && plainFont(o.value) === font)?.value || '';
+        const sized = anchor.closest('[style*="font-size"]');
+        const size = sized && dom.editor.contains(sized) ? sized.style.fontSize : '';
+        dom.docFontSizeSelect.value = [...dom.docFontSizeSelect.options].some((o) => o.value === size) ? size : '';
     }
 }
 
@@ -928,6 +1111,7 @@ function applyWhatsAppSyntax(format) {
     dom.waEditor.scrollTop = scrollTop;
 
     updateStats();
+    updateToolbarState();
     scheduleSave();
     if (isPreviewMode) refreshPreview();
     if (search.isOpen()) search.refresh();
@@ -947,7 +1131,7 @@ function applyFormat(format) {
     else if (format === 'numbered') execDocCommand('insertOrderedList');
     else if (format === 'bullet') execDocCommand('insertUnorderedList');
     else if (format === 'link') insertLinkPrompt();
-    else if (format === 'clear') execDocCommand('removeFormat');
+    else if (format === 'clear') clearFormatting();
     updateFormatPillPosition();
 }
 
@@ -1038,6 +1222,7 @@ function updatePresetAvatarSelection(imageUrl) {
 
 function updateAccountUI({ state, message, user, lastSyncAt }) {
     dom.syncDot.dataset.state = state;
+    dom.syncStatusText.dataset.state = state;
     dom.accountStatusBanner.dataset.state = state;
 
     const isSignedIn = Boolean(user);
@@ -1157,15 +1342,19 @@ function updateTasksBadge() {
 function renderTodosList() {
     if (!dom.todosList) return;
     updateTasksBadge();
+    showNextReminder();
 
     const items = todosStore.getTodos(todoFilter);
     const fragment = document.createDocumentFragment();
 
     if (items.length === 0) {
-        const empty = document.createElement('li');
-        empty.className = 'notes-empty';
-        empty.textContent = todoFilter === 'done' ? 'No completed tasks' : 'No tasks yet';
-        fragment.appendChild(empty);
+        fragment.appendChild(
+            createEmptyState(
+                todoFilter === 'done'
+                    ? { icon: 'tasks', title: 'No completed tasks' }
+                    : { icon: 'tasks', title: 'No tasks yet', text: 'Add one above, or select text in a note.' }
+            )
+        );
         dom.todosList.replaceChildren(fragment);
         return;
     }
@@ -1252,9 +1441,7 @@ function renderTodosList() {
         editBtn.dataset.todoEdit = item.id;
         editBtn.setAttribute('aria-label', `Edit "${item.text}"`);
         editBtn.title = 'Edit task';
-        editBtn.appendChild(
-            createActionIcon(['M12 20h9', 'M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z'])
-        );
+        editBtn.appendChild(createIcon('pencil'));
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
@@ -1263,7 +1450,7 @@ function renderTodosList() {
         delBtn.setAttribute('aria-label', `Delete "${item.text}"`);
         delBtn.title = 'Delete task';
         delBtn.appendChild(
-            createActionIcon(['M3 6h18', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6'])
+            createIcon('trash')
         );
 
         actions.appendChild(editBtn);
@@ -1280,6 +1467,12 @@ function renderTodosList() {
         const activeInput = dom.todosList.querySelector('.todo-edit-text');
         if (activeInput) activeInput.focus();
     }
+}
+
+function undoTodos(ids) {
+    todosStore.restoreTodos(ids);
+    renderTodosList();
+    scheduleAutoSync(400);
 }
 
 function setTasksDrawerOpen(open) {
@@ -1299,11 +1492,17 @@ function updateNotificationButton() {
     dom.enableAlertsBtn.hidden = !(supported && Notification.permission === 'default');
 }
 
-function showReminderAlert(todo) {
-    activeReminderId = todo.id;
-    dom.reminderToastText.textContent = todo.text;
-    dom.reminderToast.hidden = false;
+/** Show one reminder at a time, skipping those that were done, deleted or moved in the meantime. */
+function showNextReminder() {
+    const due = todosStore.getTodos('active').filter((t) => t.dueAt !== null && t.dueAt <= Date.now());
+    const find = (id) => due.find((t) => t.id === id);
+    waitingReminderIds = waitingReminderIds.filter(find);
+    if (!find(activeReminderId)) activeReminderId = waitingReminderIds.shift() ?? null;
+    dom.reminderToast.hidden = activeReminderId === null;
+    if (activeReminderId !== null) dom.reminderToastText.textContent = find(activeReminderId).text;
+}
 
+function notifyReminder(todo) {
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         try {
             new Notification('Notepad Reminder', {
@@ -1320,9 +1519,11 @@ function checkDueReminders() {
     const dueList = todosStore.getDueReminders();
     if (dueList.length === 0) return;
 
-    const first = dueList[0];
-    todosStore.markNotified(first.id);
-    showReminderAlert(first);
+    for (const todo of dueList) {
+        todosStore.markNotified(todo.id);
+        if (todo.id !== activeReminderId && !waitingReminderIds.includes(todo.id)) waitingReminderIds.push(todo.id);
+        notifyReminder(todo);
+    }
     renderTodosList();
     scheduleAutoSync(400);
 }
@@ -1338,18 +1539,35 @@ function scheduleAutoSync(delayMs = 1500) {
     }, delayMs);
 }
 
+function setSaveChip(state) {
+    dom.saveChip.dataset.state = state;
+    dom.saveChipLabel.textContent = { saved: 'Saved', saving: 'Saving…', error: 'Not saved' }[state];
+    dom.saveStatus.classList.toggle('status-error', state === 'error');
+}
+
 function persistActiveContent() {
     const ok = store.updateActiveContent(getEditorStoredContent());
+    if (!ok && !storageFailed) {
+        toast.show({
+            message: 'Not saved: browser storage is full or blocked.',
+            actionLabel: 'Export backup',
+            onAction: exportBackup,
+            kind: 'error',
+            duration: 20000,
+        });
+    }
     storageFailed = !ok;
     dom.saveStatus.textContent = ok
         ? 'Saved locally'
         : 'NOT SAVED: browser storage is full or blocked. Export a backup.';
+    setSaveChip(ok ? 'saved' : 'error');
     renderNotesList();
     scheduleAutoSync(1500);
 }
 
 function scheduleSave() {
     dom.saveStatus.textContent = 'Saving...';
+    setSaveChip('saving');
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
         saveTimer = null;
@@ -1531,6 +1749,8 @@ function clearText() {
         return;
     }
     if (!window.confirm('Clear all text in this note?')) return;
+    const noteId = store.getActiveNote().id;
+    const content = getEditorStoredContent();
 
     if (formatMode === 'whatsapp') {
         replaceEditorText(dom.waEditor, '');
@@ -1546,6 +1766,7 @@ function clearText() {
     if (isPreviewMode) refreshPreview();
     if (search.isOpen()) search.refresh();
     getActiveEditorElement().focus();
+    showUndo('Note cleared', () => undoClear(noteId, content), 'clear');
 }
 
 function createNewNote() {
@@ -1581,6 +1802,54 @@ async function importNoteFile(file) {
     scheduleAutoSync(400);
 }
 
+function showUndo(message, onUndo, tag = '') {
+    toast.show({
+        message,
+        actionLabel: 'Undo',
+        onAction: () => {
+            onUndo();
+            // The button that had the focus is gone; on phones this would open the keyboard
+            if (document.activeElement === document.body && !activeToolDialog && !isCompactViewport()) {
+                getActiveEditorElement().focus();
+            }
+        },
+        tag,
+    });
+}
+
+function undoDelete(noteId, { wasActive, wasPinned }) {
+    flushPendingSave();
+    const openId = store.getActiveNote().id;
+    if (!store.restoreNote(noteId)) {
+        toast.show({ message: 'That note is no longer in Trash', kind: 'error' });
+        return;
+    }
+    if (wasPinned) store.togglePin(noteId);
+    // Stay on the note that is open now, unless the deleted one was open before
+    if (!wasActive) store.selectNote(openId);
+    setSidebarTab('notes');
+    loadActiveNoteIntoEditor();
+    dom.saveStatus.textContent = 'Note restored';
+    scheduleAutoSync(400);
+}
+
+function undoClear(noteId, content) {
+    flushPendingSave();
+    if (!store.selectNote(noteId)) {
+        toast.show({ message: 'That note was deleted', kind: 'error' });
+        return;
+    }
+    loadActiveNoteIntoEditor();
+    setEditorStoredContent(content);
+    updateStats();
+    updateToolbarState();
+    persistActiveContent();
+    if (isPreviewMode) refreshPreview();
+    if (search.isOpen()) search.refresh();
+    dom.saveStatus.textContent = 'Text restored';
+    getActiveEditorElement().focus();
+}
+
 function handleNoteListClick(e) {
     const actionBtn = e.target.closest('[data-action]');
     if (actionBtn) {
@@ -1597,6 +1866,12 @@ function handleNoteListClick(e) {
         }
 
         if (action === 'purge') {
+            if (purgeArmedId !== noteId) {
+                armPurge(noteId);
+                return;
+            }
+            clearTimeout(purgeTimer);
+            purgeArmedId = null;
             flushPendingSave();
             store.purgeNote(noteId);
             loadActiveNoteIntoEditor();
@@ -1629,10 +1904,13 @@ function handleNoteListClick(e) {
 
         if (action === 'delete') {
             flushPendingSave();
+            const wasActive = store.getActiveNote().id === noteId;
+            const wasPinned = target.pinned;
             store.deleteNote(noteId);
             loadActiveNoteIntoEditor();
             dom.saveStatus.textContent = 'Moved to Trash';
             scheduleAutoSync(400);
+            showUndo(`"${target.title}" moved to Trash`, () => undoDelete(noteId, { wasActive, wasPinned }));
             return;
         }
     }
@@ -1653,6 +1931,7 @@ function handleNoteListClick(e) {
 function setMoreMenuOpen(open) {
     dom.moreMenuBtn.setAttribute('aria-expanded', String(open));
     dom.moreMenu.hidden = !open;
+    dom.moreMenu.querySelector('[data-tool="voice"]').hidden = dom.voiceBtn.hidden;
 }
 
 function closeToolDialog() {
@@ -1676,10 +1955,10 @@ function syncColorInputs() {
     const p = prefs.get();
     const theme = document.documentElement.getAttribute('data-theme') || 'light';
     const defaults = {
-        light: { bg: '#ffffff', text: '#18181b' },
-        dark: { bg: '#1c1c1f', text: '#f4f4f5' },
-        cmd: { bg: '#080d08', text: '#39ff7a' },
-    }[theme] || { bg: '#ffffff', text: '#18181b' };
+        light: { bg: '#ffffff', text: '#171a21' },
+        dark: { bg: '#161a20', text: '#eceef2' },
+        cmd: { bg: '#070d08', text: '#39ff7a' },
+    }[theme] || { bg: '#ffffff', text: '#171a21' };
 
     dom.prefBgColor.value = p.customBg || defaults.bg;
     dom.prefTextColor.value = p.customText || defaults.text;
@@ -1708,12 +1987,19 @@ function syncColorInputs() {
     dom.colorPresetGrid.replaceChildren(fragment);
 }
 
+function setNarrow(narrow) {
+    prefs.update({ narrow });
+    dom.widthBtn.setAttribute('aria-pressed', String(narrow));
+    updateFormatPillPosition();
+}
+
 function openSettingsDialog() {
     const p = prefs.get();
     dom.prefTheme.value = document.documentElement.getAttribute('data-theme') || 'light';
     dom.prefFontSize.value = p.fontSize;
     dom.prefMono.checked = p.mono;
     dom.prefZen.checked = p.zen;
+    dom.prefNarrow.checked = p.narrow;
     syncColorInputs();
     openToolDialog(dom.settingsDialog);
 }
@@ -1745,7 +2031,7 @@ function renderTemplatesList() {
             del.className = 'note-action-btn delete';
             del.dataset.deleteTemplate = tpl.id;
             del.title = 'Delete template';
-            del.appendChild(createActionIcon(['M3 6h18', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6']));
+            del.appendChild(createIcon('trash'));
             li.appendChild(del);
         }
 
@@ -1784,8 +2070,7 @@ function renderTagsManageList() {
         const pill = document.createElement('span');
         pill.className = 'note-tag-pill';
         pill.textContent = tag.name;
-        pill.style.color = tag.color;
-        pill.style.backgroundColor = `color-mix(in srgb, ${tag.color} 16%, transparent)`;
+        pill.style.setProperty('--tag-color', tag.color);
 
         const count = notes.filter((n) => (n.tag || '').toLowerCase() === tag.id).length;
         const meta = document.createElement('span');
@@ -1842,6 +2127,7 @@ function renderCommandPalette(query = '') {
         { label: 'Theme: Light Mode', meta: 'Theme', run: () => setTheme('light') },
         { label: 'Reset Editor Colors', meta: 'Theme', run: () => prefs.update({ customBg: '', customText: '' }) },
         { label: 'Toggle Focus / Zen Mode', meta: 'View', run: () => prefs.update({ zen: !prefs.get().zen }) },
+        { label: 'Toggle Narrow Text Column', meta: 'View', run: () => setNarrow(!prefs.get().narrow) },
         { label: 'Editor Settings', meta: 'Preferences', run: openSettingsDialog },
         { label: 'WhatsApp Templates', meta: 'Insert', run: openTemplatesDialog },
         { label: 'Manage Tags (Create / Delete)', meta: 'Tags', run: openTagsDialog },
@@ -1867,7 +2153,7 @@ function renderCommandPalette(query = '') {
         !q || item.label.toLowerCase().includes(q) || item.meta.toLowerCase().includes(q)
     );
 
-    commandItems = combined.slice(0, 14);
+    commandItems = combined.slice(0, 15);
     const fragment = document.createDocumentFragment();
     commandItems.forEach((item, index) => {
         const li = document.createElement('li');
@@ -2175,6 +2461,8 @@ function bindEvents() {
     dom.formatModeGroup.addEventListener('click', (e) => {
         const modeBtn = e.target.closest('[data-format-mode]');
         if (!modeBtn) return;
+        // The editor is hidden behind the preview, so go back to it first
+        if (isPreviewMode) setPreviewMode(false);
         setFormatMode(modeBtn.dataset.formatMode, { convert: true, save: true, focus: true });
     });
 
@@ -2205,7 +2493,7 @@ function bindEvents() {
     });
     dom.docFontSelect.addEventListener('change', () => {
         if (!dom.docFontSelect.value) {
-            execDocCommand('removeFormat');
+            execDocCommand('fontName', 'inherit');
             return;
         }
         execDocCommand('fontName', dom.docFontSelect.value);
@@ -2224,11 +2512,12 @@ function bindEvents() {
         execDocCommand('hiliteColor', color);
     });
     dom.docLinkBtn.addEventListener('click', insertLinkPrompt);
-    dom.docClearFormatBtn.addEventListener('click', () => execDocCommand('removeFormat'));
+    dom.docClearFormatBtn.addEventListener('click', clearFormatting);
 
     dom.editor.addEventListener('input', () => {
         // Many small edits in a row: the page is updated once at the end
         if (changingCase || search.isReplacing()) return;
+        toast.dismiss('clear');
         saveEditorSelection();
         updateStats();
         updateToolbarState();
@@ -2295,12 +2584,15 @@ function bindEvents() {
             updateFormatPillPosition();
         } else if (document.activeElement === dom.waEditor) {
             updateCursorPosition();
+            updateToolbarState();
             updateFormatPillPosition();
         }
     });
 
     dom.waEditor.addEventListener('input', () => {
+        toast.dismiss('clear');
         updateStats();
+        updateToolbarState();
         scheduleSave();
         updateFormatPillPosition();
         if (search.isOpen()) search.refresh();
@@ -2429,9 +2721,7 @@ function bindEvents() {
     dom.copyWhatsAppBtn.addEventListener('click', async () => {
         try {
             const waText = stripHighlightMarkers(richToWhatsApp(getEditorStoredContent()));
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                await navigator.clipboard.writeText(waText);
-            }
+            await navigator.clipboard.writeText(waText);
             dom.copyWhatsAppBtn.textContent = 'Copied!';
             setTimeout(() => {
                 dom.copyWhatsAppBtn.textContent = 'Copy for WhatsApp';
@@ -2448,6 +2738,9 @@ function bindEvents() {
     });
 
     dom.manageTagsBtn.addEventListener('click', openTagsDialog);
+    dom.shareBtn.addEventListener('click', openShareDialog);
+    dom.widthBtn.addEventListener('click', () => setNarrow(!prefs.get().narrow));
+    dom.prefNarrow.addEventListener('change', () => setNarrow(dom.prefNarrow.checked));
 
     dom.createTagForm.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -2473,6 +2766,8 @@ function bindEvents() {
         const del = e.target.closest('[data-delete-tag]');
         if (!del) return;
         const tagId = del.dataset.deleteTag;
+        const tag = tagsStore.getTags().find((t) => t.id === tagId);
+        const taggedIds = store.getNotes().filter((n) => n.tag.toLowerCase() === tagId).map((n) => n.id);
         if (!tagsStore.deleteTag(tagId)) return;
         store.clearTag(tagId);
         if (dom.tagFilterSelect.value === tagId) {
@@ -2483,6 +2778,12 @@ function bindEvents() {
         renderTagsManageList();
         scheduleAutoSync(400);
         dom.saveStatus.textContent = 'Tag deleted';
+        showUndo(`Tag "${tag.name}" deleted`, () => {
+            tagsStore.importTags([tag]);
+            for (const id of taggedIds) store.setTag(id, tagId);
+            refreshLibraryUI();
+            scheduleAutoSync(400);
+        });
     });
 
     dom.moreMenu.addEventListener('click', (e) => {
@@ -2500,6 +2801,8 @@ function bindEvents() {
         else if (tool === 'export-doc') exportWordDoc();
         else if (tool === 'clear') clearText();
         else if (tool === 'theme') toggleTheme();
+        else if (tool === 'save') saveFile();
+        else if (tool === 'voice') dom.voiceBtn.click();
     });
 
     dom.importNoteInput.addEventListener('change', async (e) => {
@@ -2611,7 +2914,12 @@ function bindEvents() {
 
     dom.copyShareUrlBtn.addEventListener('click', async () => {
         if (!dom.shareUrlInput.value) return;
-        await navigator.clipboard?.writeText(dom.shareUrlInput.value);
+        try {
+            await navigator.clipboard.writeText(dom.shareUrlInput.value);
+        } catch {
+            dom.shareUrlInput.select(); // so that Ctrl+C works
+            return;
+        }
         dom.copyShareUrlBtn.textContent = 'Copied!';
         setTimeout(() => {
             dom.copyShareUrlBtn.textContent = 'Copy';
@@ -2675,6 +2983,13 @@ function bindEvents() {
         if (!dom.aiResultOutput.value) return;
         const sep = getEditorPlainText().trim() ? '\n\n' : '';
         closeToolDialog();
+        if (formatMode === 'whatsapp') {
+            dom.waEditor.setSelectionRange(dom.waEditor.value.length, dom.waEditor.value.length);
+        } else {
+            savedEditorRange = document.createRange();
+            savedEditorRange.selectNodeContents(dom.editor);
+            savedEditorRange.collapse(false);
+        }
         insertTextAtCursor(sep + dom.aiResultOutput.value);
         updateStats();
         scheduleSave();
@@ -2758,13 +3073,11 @@ function bindEvents() {
         const del = e.target.closest('[data-todo-delete]');
         if (!del) return;
         if (editingTodoId === del.dataset.todoDelete) editingTodoId = null;
-        todosStore.deleteTodo(del.dataset.todoDelete);
-        if (activeReminderId === del.dataset.todoDelete) {
-            dom.reminderToast.hidden = true;
-            activeReminderId = null;
-        }
+        const id = del.dataset.todoDelete;
+        todosStore.deleteTodo(id);
         renderTodosList();
         scheduleAutoSync(400);
+        showUndo('Task deleted', () => undoTodos([id]));
     });
 
     dom.todosList.addEventListener('dblclick', (e) => {
@@ -2803,9 +3116,11 @@ function bindEvents() {
     });
 
     dom.clearDoneTodosBtn.addEventListener('click', () => {
+        const ids = todosStore.getTodos('done').map((t) => t.id);
         if (todosStore.clearCompleted()) {
             renderTodosList();
             scheduleAutoSync(400);
+            showUndo(ids.length === 1 ? 'Task cleared' : `${ids.length} tasks cleared`, () => undoTodos(ids));
         }
     });
 
@@ -2825,8 +3140,6 @@ function bindEvents() {
             renderTodosList();
             scheduleAutoSync(400);
         }
-        dom.reminderToast.hidden = true;
-        activeReminderId = null;
     });
     dom.reminderSnoozeBtn.addEventListener('click', () => {
         if (activeReminderId) {
@@ -2834,12 +3147,10 @@ function bindEvents() {
             renderTodosList();
             scheduleAutoSync(400);
         }
-        dom.reminderToast.hidden = true;
-        activeReminderId = null;
     });
     dom.reminderDismissBtn.addEventListener('click', () => {
-        dom.reminderToast.hidden = true;
         activeReminderId = null;
+        showNextReminder();
     });
 
     // Account & Sync
@@ -3043,7 +3354,12 @@ function bindEvents() {
         const mod = e.ctrlKey || e.metaKey;
         const key = e.key.toLowerCase();
 
-        if (mod && key === 'k') {
+        if (mod && !e.altKey && (key === 'z' || key === 'y') && document.activeElement === dom.editor) {
+            if (formatCleaner[key === 'y' || e.shiftKey ? 'redo' : 'undo']()) {
+                e.preventDefault();
+                afterCleanerChange();
+            }
+        } else if (mod && key === 'k') {
             e.preventDefault();
             openCommandPalette();
         } else if (mod && key === 'f') {
@@ -3081,6 +3397,8 @@ function bindEvents() {
                 setPillCaseMenuOpen(false);
             } else if (dom.formatPill && !dom.formatPill.hidden) {
                 hideFormatPill();
+            } else if (!dom.sidebarBackdrop.hidden) {
+                setSidebarOpen(false, false);
             } else if (prefs.get().zen) {
                 prefs.update({ zen: false });
             }
@@ -3151,6 +3469,8 @@ function readOtherTabs() {
 function init() {
     applyTheme(resolveInitialTheme());
     applyFormatModeUI();
+    dom.widthBtn.setAttribute('aria-pressed', String(prefs.get().narrow));
+    initTooltips('.header [title], .doc-toolbar [title], .format-pill [title], .sidebar button[title], .search-dialog [title], .status-bar [title]');
     const savedSidebar = storageGet(STORAGE_KEYS.SIDEBAR);
     const openByDefault = savedSidebar ? savedSidebar === 'open' : !isCompactViewport();
     setSidebarOpen(openByDefault, false);

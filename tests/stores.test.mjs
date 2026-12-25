@@ -130,3 +130,38 @@ test('the built-in assistant picks the central sentences and real tasks', () => 
         'দুধ কিনতে হবে',
     ]);
 });
+
+test('tasks are found inside a paragraph', () => {
+    assert.deepEqual(localAssist('extract-tasks', 'The trip is in May. We need to book the hotel. It was sunny. Call Rafi today.').todos, [
+        'We need to book the hotel.',
+        'Call Rafi today.',
+    ]);
+});
+
+test('deleted tasks can be brought back, and win over the deleted copy when syncing', () => {
+    const { todos } = openTab(createBrowser());
+    const a = todos.addTodo({ text: 'A' });
+    const b = todos.addTodo({ text: 'B' });
+    todos.toggleTodo(b.id);
+    todos.deleteTodo(a.id);
+    todos.clearCompleted();
+    const deletedAt = todos.getAllTodosRaw().find((t) => t.id === a.id).updatedAt;
+    assert.equal(todos.getTodos().length, 0);
+    assert.equal(todos.restoreTodos([a.id, b.id, 'missing']), 2);
+    assert.equal(todos.restoreTodos([a.id]), 0);
+    assert.equal(todos.getTodos('active')[0].text, 'A');
+    assert.equal(todos.getTodos('done')[0].text, 'B');
+    assert.ok(todos.getAllTodosRaw().find((t) => t.id === a.id).updatedAt > deletedAt);
+});
+
+test('undoing the deletion of the only note leaves no empty extra note', () => {
+    const { notes } = openTab(createBrowser());
+    assert.ok(notes.isUntouched());
+    notes.updateActiveContent('text');
+    const { id } = notes.getActiveNote();
+    notes.deleteNote(id);
+    assert.ok(notes.isUntouched());
+    notes.restoreNote(id);
+    assert.deepEqual(contents(notes), ['text']);
+    assert.equal(notes.getActiveNote().id, id);
+});

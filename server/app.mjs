@@ -231,8 +231,9 @@ function buildSecurityHeaders(authOrigin) {
         'Content-Security-Policy': [
             "default-src 'self'",
             "script-src 'self'",
-            // Tag and theme colors are set from script, which this allows
             "style-src 'self'",
+            // Text color, size and alignment in notes are style attributes; sanitizeRichHtml limits what they hold
+            "style-src-attr 'unsafe-inline'",
             // Profile pictures may come from Google, GitHub or a pasted address
             "img-src 'self' data: blob: https: http:",
             `connect-src 'self' ${authOrigin}`,
