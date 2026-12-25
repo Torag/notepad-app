@@ -100,7 +100,7 @@ export async function createDevice(server, user, { browser = createBrowser(), si
     device.wake = () => {
         use(browser);
         globalThis.fetch = async (url, init) => {
-            if (device.offline && !url.startsWith('/api/config')) throw new Error('offline');
+            if (device.offline) throw new TypeError('Failed to fetch');
             device.requests.push({ url, body: init?.body ? JSON.parse(init.body) : null });
             if (device.onRequest) await device.onRequest(url);
             return realFetch(server.base + url, init);
@@ -124,7 +124,10 @@ export async function createDevice(server, user, { browser = createBrowser(), si
             device.status = status;
         },
         createClient: () => ({
-            getSession: async () => ({ data: device.user ? { user: { id: device.user } } : null }),
+            getSession: async () => {
+                if (device.offline) throw new TypeError('Failed to fetch');
+                return { data: device.user ? { user: { id: device.user } } : null };
+            },
             token: async () => ({ data: { token: device.user } }),
             signOut: async () => {
                 device.user = null;

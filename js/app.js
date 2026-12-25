@@ -86,7 +86,6 @@ const dom = {
     formatPill: document.getElementById('formatPill'),
     pillCaseBtn: document.getElementById('pillCaseBtn'),
     pillCaseMenu: document.getElementById('pillCaseMenu'),
-    pillAddTaskBtn: document.getElementById('pillAddTaskBtn'),
     wordCount: document.getElementById('wordCount'),
     charCount: document.getElementById('charCount'),
     lineCount: document.getElementById('lineCount'),
@@ -572,7 +571,6 @@ function setSidebarTab(tab) {
     dom.newNoteBtn.hidden = isTrash;
     dom.sidebarFilters.hidden = isTrash;
     dom.trashBanner.hidden = !isTrash;
-    dom.workspace.classList.toggle('viewing-trash', isTrash);
     updateTrashBadge();
     renderNotesList();
 }
@@ -1256,8 +1254,8 @@ function updateAccountUI({ state, message, user, lastSyncAt }) {
     } else if (state === 'syncing') {
         dom.syncStatusText.textContent = 'Syncing...';
         dom.accountStatusBanner.textContent = message;
-    } else if (state === 'error') {
-        dom.syncStatusText.textContent = 'Sync error';
+    } else if (state === 'error' || state === 'offline') {
+        dom.syncStatusText.textContent = state === 'offline' ? 'Offline' : 'Sync error';
         dom.accountStatusBanner.textContent = message;
     } else if (isSignedIn) {
         dom.syncStatusText.textContent = 'Signed in';
@@ -1528,14 +1526,16 @@ function checkDueReminders() {
     scheduleAutoSync(400);
 }
 
+/** Sync soon. If the app was opened offline, check first who is signed in; that check also syncs. */
 function scheduleAutoSync(delayMs = 1500) {
-    const cfg = neonSync.getConfig();
-    if (!neonSync.getUser() || !cfg.autoSync) return;
+    const canSync = neonSync.getUser() && neonSync.getConfig().autoSync;
+    if (!canSync && !neonSync.needsSessionCheck()) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
     clearTimeout(autoSyncTimer);
     autoSyncTimer = setTimeout(() => {
-        neonSync.syncNow();
+        if (neonSync.needsSessionCheck()) neonSync.restoreSession();
+        else neonSync.syncNow();
     }, delayMs);
 }
 
@@ -1606,6 +1606,23 @@ const search = createSearchController({
     },
     onCursorChange: updateCursorPosition,
 });
+
+/** Clean HTML that was pasted or dropped, and insert it at the cursor. */
+function insertOutsideHtml(html) {
+    document.execCommand('insertHTML', false, sanitizePastedHtml(html));
+    updateStats();
+    updateToolbarState();
+    scheduleSave();
+}
+
+function caretRangeAt(x, y) {
+    if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+    const position = document.caretPositionFromPoint?.(x, y);
+    if (!position) return null;
+    const range = document.createRange();
+    range.setStart(position.offsetNode, position.offset);
+    return range;
+}
 
 function insertTextAtCursor(text) {
     if (formatMode === 'whatsapp') {
@@ -2531,17 +2548,37 @@ function bindEvents() {
         const text = e.clipboardData?.getData('text/plain');
         if (html) {
             e.preventDefault();
-            const safe = sanitizePastedHtml(html);
-            document.execCommand('insertHTML', false, safe);
-            updateStats();
-            updateToolbarState();
-            scheduleSave();
+            insertOutsideHtml(html);
         } else if (typeof text === 'string') {
             e.preventDefault();
             document.execCommand('insertText', false, text);
             updateStats();
             scheduleSave();
         }
+    });
+
+    // The browser moves text dragged within the editor; anything from outside is cleaned like a paste
+    let isInternalDrag = false;
+    dom.editor.addEventListener('dragstart', () => {
+        isInternalDrag = true;
+    });
+    dom.editor.addEventListener('dragend', () => {
+        isInternalDrag = false;
+    });
+    dom.editor.addEventListener('drop', (e) => {
+        const fromOutside = !isInternalDrag;
+        isInternalDrag = false;
+        const html = e.dataTransfer?.getData('text/html');
+        if (!fromOutside || !html || e.dataTransfer.files.length > 0) return;
+        e.preventDefault();
+        dom.editor.focus();
+        const range = caretRangeAt(e.clientX, e.clientY);
+        if (range && dom.editor.contains(range.startContainer)) {
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        insertOutsideHtml(html);
     });
 
     dom.editor.addEventListener('scroll', () => {

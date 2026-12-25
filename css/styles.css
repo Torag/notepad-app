@@ -594,6 +594,10 @@ option {
     background-color: var(--primary);
 }
 
+.sync-dot[data-state="offline"] {
+    background-color: var(--warning);
+}
+
 /* Text | WhatsApp: the highlighted part slides between the two halves */
 .format-mode-switch {
     position: relative;

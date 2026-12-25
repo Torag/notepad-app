@@ -125,6 +125,42 @@ test('signing out offline asks first, and saying no keeps everything', async (t)
     assert.equal(a.templates.getCustomTemplates().length, 0, 'templates are not left for the next user');
 });
 
+test('an app opened offline syncs once the connection is back', async (t) => {
+    const server = await withServer(t);
+    const browser = createBrowser();
+    await createDevice(server, 'u1', { browser });
+
+    const a = await createDevice(server, 'u1', { browser, signIn: false });
+    a.offline = true;
+    await a.sync.restoreSession();
+    assert.equal(a.status.state, 'offline');
+    assert.doesNotMatch(a.status.message, /fetch/i, 'no technical text');
+    a.notes.createNote('N', 'written offline');
+    assert.equal(a.sync.needsSessionCheck(), true);
+
+    a.offline = false;
+    await a.sync.restoreSession();
+    assert.equal(a.status.state, 'synced');
+    assert.equal(a.sync.needsSessionCheck(), false);
+    assert.deepEqual(contents((await createDevice(server, 'u1')).notes), ['written offline']);
+});
+
+test('losing the connection is not shown as an error', async (t) => {
+    const server = await withServer(t);
+    const a = await createDevice(server, 'u1');
+    a.offline = true;
+    a.notes.createNote('N', 'x');
+    assert.equal((await a.run()).ok, false);
+    assert.equal(a.status.state, 'offline');
+    await assert.rejects(a.sync.shareNote({ noteId: 'n', title: 'T', content: 'c' }), /No connection/);
+
+    const visitor = await createDevice(server, null, { signIn: false });
+    visitor.offline = true;
+    await visitor.sync.restoreSession();
+    assert.equal(visitor.status.state, 'signed-out', 'nothing to sync without an account');
+    assert.equal(visitor.sync.needsSessionCheck(), false);
+});
+
 test('another account signing in does not silently wipe unsynced work', async (t) => {
     const server = await withServer(t);
     const browser = createBrowser();

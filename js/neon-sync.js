@@ -1,5 +1,6 @@
 import { createAuthClient } from '@neon/auth';
 import { localAssist } from './local-assist.js';
+import { MAX_SHARED_CHARS } from './rich-format.js';
 import { STORAGE_KEYS, storageGet, storageGetJSON, storageRemove, storageSet, storageSetJSON } from './storage.js';
 
 function isValidHttpUrl(value) {
@@ -14,6 +15,22 @@ function isValidHttpUrl(value) {
 
 // Upload in slices so that a large library never exceeds the server's request limit
 const MAX_BATCH_CHARS = 700_000;
+// The server refuses more; longer text is handled by the same rules on this device
+const MAX_ASSIST_CHARS = 100_000;
+
+/** A request that got no answer. Chrome, Firefox and Safari each word it differently. */
+function isConnectionProblem(err) {
+    return /failed to fetch|networkerror|load failed|(?:internet|network) connection/i.test(err?.message || '');
+}
+
+/** Wrap an action the user starts, so that a missing connection is reported in plain words. */
+const plainErrors = (action) => async (...args) => {
+    try {
+        return await action(...args);
+    } catch (err) {
+        throw isConnectionProblem(err) ? new Error('No connection. Check your internet and try again.') : err;
+    }
+};
 
 function splitIntoBatches(list) {
     const batches = [[]];
@@ -73,6 +90,8 @@ export function createNeonSyncManager({
     let syncInFlight = null;
     let syncQueued = null;
     let session = 0; // goes up when the signed-in user changes, so a late sync response is ignored
+    let sessionKnown = false; // true once the sign-in service has answered
+    let sessionChecks = 0; // checks running now
 
     function getConfig() {
         const saved = storageGetJSON(STORAGE_KEYS.NEON_CONFIG, null);
@@ -94,7 +113,7 @@ export function createNeonSyncManager({
             if (!response.ok) {
                 throw new Error('Could not load authentication configuration from server.');
             }
-            const cfg = await response.json();
+            const cfg = await response.json().catch(() => null);
             if (!cfg || !isValidHttpUrl(cfg.authUrl)) {
                 throw new Error('Cloud authentication is not configured on the server.');
             }
@@ -138,14 +157,21 @@ export function createNeonSyncManager({
         return true;
     }
 
+    /** Someone was signed in here, but the last check got no answer, for example after an offline start. */
+    function needsSessionCheck() {
+        return !sessionKnown && sessionChecks === 0 && Boolean(storageGet(STORAGE_KEYS.NEON_USER_ID));
+    }
+
     async function restoreSession() {
         const cfg = getConfig();
+        sessionChecks += 1;
         try {
             const auth = await ensureAuthClient();
             const { data, error } = await auth.getSession();
             if (error) {
                 throw new Error(error.message || 'Could not verify session.');
             }
+            sessionKnown = true;
 
             const user = (data && data.user) || (data && data.session && data.session.user) || null;
             if (!user) {
@@ -179,10 +205,29 @@ export function createNeonSyncManager({
             }
             return user;
         } catch (err) {
-            const message = err instanceof Error ? err.message : 'Session check failed.';
-            onStatusChange({ state: 'error', message, user: currentUser });
+            const wasSignedIn = Boolean(currentUser || storageGet(STORAGE_KEYS.NEON_USER_ID));
+            if (isConnectionProblem(err)) {
+                reportOffline(wasSignedIn);
+            } else {
+                const message = err instanceof Error ? err.message : 'Session check failed.';
+                onStatusChange({ state: wasSignedIn ? 'error' : 'signed-out', message, user: currentUser });
+            }
             return null;
+        } finally {
+            sessionChecks -= 1;
         }
+    }
+
+    function reportOffline(wasSignedIn = true) {
+        onStatusChange(
+            wasSignedIn
+                ? {
+                      state: 'offline',
+                      message: 'No connection. Your notes are saved on this device and will sync when you are back online.',
+                      user: currentUser,
+                  }
+                : { state: 'signed-out', message: 'Local only', user: null }
+        );
     }
 
     async function signInWithProvider(provider) {
@@ -435,6 +480,9 @@ export function createNeonSyncManager({
             });
             payload = await response.json().catch(() => ({}));
             if (!isCurrent()) throw new SyncCancelled();
+            if (response.status >= 500) {
+                throw new Error('The server had a problem. Your notes are saved on this device and will sync later.');
+            }
             if (!response.ok) {
                 throw new Error(payload.error || `Sync failed (${response.status}).`);
             }
@@ -499,7 +547,10 @@ export function createNeonSyncManager({
         } catch (err) {
             if (err instanceof SyncCancelled) return { ok: false, error: 'Sync cancelled.' };
             const message = err instanceof Error ? err.message : 'Sync failed.';
-            if (isCurrent()) onStatusChange({ state: 'error', message, user: currentUser });
+            if (isCurrent()) {
+                if (isConnectionProblem(err)) reportOffline();
+                else onStatusChange({ state: 'error', message, user: currentUser });
+            }
             return { ok: false, error: message };
         }
     }
@@ -527,6 +578,9 @@ export function createNeonSyncManager({
     async function shareNote({ noteId, title, content }) {
         if (!currentUser) {
             throw new Error('Sign in to create a shareable note link.');
+        }
+        if (content.length > MAX_SHARED_CHARS) {
+            throw new Error('This note is too long to share. The limit is 1 million characters.');
         }
         const token = await getAccessToken();
         const res = await fetch('/api/notes/share', {
@@ -564,7 +618,7 @@ export function createNeonSyncManager({
 
     async function assistNote({ mode, text }) {
         // Signed-out text never leaves the device
-        if (!currentUser) return localAssist(mode, text);
+        if (!currentUser || text.length > MAX_ASSIST_CHARS) return localAssist(mode, text);
 
         const token = await getAccessToken();
         const res = await fetch('/api/ai/assist', {
@@ -597,21 +651,22 @@ export function createNeonSyncManager({
         getConfig,
         getUser: () => currentUser,
         updateSettings,
+        needsSessionCheck,
         restoreSession,
-        signInWithProvider,
-        signInWithEmail,
-        signUpWithEmail,
-        sendPasswordResetCode,
-        resetPasswordWithOtp,
-        updateProfile,
-        uploadAvatar,
-        removeAvatar,
-        changePassword,
-        deleteAccount,
-        shareNote,
-        unshareNote,
-        assistNote,
-        signOut,
+        signInWithProvider: plainErrors(signInWithProvider),
+        signInWithEmail: plainErrors(signInWithEmail),
+        signUpWithEmail: plainErrors(signUpWithEmail),
+        sendPasswordResetCode: plainErrors(sendPasswordResetCode),
+        resetPasswordWithOtp: plainErrors(resetPasswordWithOtp),
+        updateProfile: plainErrors(updateProfile),
+        uploadAvatar: plainErrors(uploadAvatar),
+        removeAvatar: plainErrors(removeAvatar),
+        changePassword: plainErrors(changePassword),
+        deleteAccount: plainErrors(deleteAccount),
+        shareNote: plainErrors(shareNote),
+        unshareNote: plainErrors(unshareNote),
+        assistNote: plainErrors(assistNote),
+        signOut: plainErrors(signOut),
         syncNow,
     };
 }
