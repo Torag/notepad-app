@@ -7,14 +7,15 @@ const { Pool, Client } = pg;
 const CONNECT_TIMEOUT_MS = 10_000;
 
 /**
- * Create a module-scoped pooled pg client for runtime app queries.
+ * Create the connection pool for all queries while the app runs.
  * @param {string} connectionString
+ * @param {{ idleTimeoutMillis?: number }} [options]
  */
-export function createDbPool(connectionString) {
+export function createDbPool(connectionString, { idleTimeoutMillis = 30_000 } = {}) {
     const pool = new Pool({
         connectionString,
         max: 5,
-        idleTimeoutMillis: 30000,
+        idleTimeoutMillis,
         connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     });
     pool.on('error', (err) => {

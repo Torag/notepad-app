@@ -483,6 +483,11 @@ export function createNeonSyncManager({
             if (response.status >= 500) {
                 throw new Error('The server had a problem. Your notes are saved on this device and will sync later.');
             }
+            if (response.status === 413) {
+                // Anything this long travels in a batch of its own
+                const { title, name } = batches[i][0];
+                throw new Error(`“${title || name}” is too long to sync. Split it into shorter parts.`);
+            }
             if (!response.ok) {
                 throw new Error(payload.error || `Sync failed (${response.status}).`);
             }

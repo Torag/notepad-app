@@ -1,36 +1,21 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { parseEnv } from '@neon/env';
-import neonConfig from '../neon.ts';
-
-export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
 /**
- * Load .env.local or .env into process.env if present (without overriding existing env vars).
+ * Read the settings from the environment. This file opens no files itself, so that Vercel,
+ * which packs every file the code mentions, never comes across .env.local.
  */
-export function loadLocalEnvFiles() {
-    for (const filename of ['.env.local', '.env']) {
-        const filePath = path.join(ROOT_DIR, filename);
-        if (!fs.existsSync(filePath)) continue;
-
-        process.loadEnvFile(filePath);
-        break;
+export function getAppEnv(env = process.env) {
+    const missing = ['DATABASE_URL', 'NEON_AUTH_BASE_URL'].filter((name) => !env[name]);
+    if (missing.length > 0) {
+        throw new Error(
+            `Missing settings: ${missing.join(', ')}. ` +
+                'Add them on your host, or to .env.local on your own computer. See .env.example.'
+        );
     }
-}
-
-export function getAppEnv() {
-    loadLocalEnvFiles();
-    const env = parseEnv(neonConfig, [
-        'DATABASE_URL',
-        'NEON_AUTH_BASE_URL',
-        'NEON_AUTH_JWKS_URL',
-    ]);
+    const authBaseUrl = env.NEON_AUTH_BASE_URL.replace(/\/+$/, '');
     return {
-        databaseUrl: env.postgres.databaseUrl,
-        databaseUrlUnpooled: process.env.DATABASE_URL_UNPOOLED || env.postgres.databaseUrl,
-        authBaseUrl: env.auth.baseUrl,
-        authJwksUrl: env.auth.jwksUrl,
-        rootDir: ROOT_DIR,
+        databaseUrl: env.DATABASE_URL,
+        databaseUrlUnpooled: env.DATABASE_URL_UNPOOLED || env.DATABASE_URL,
+        authBaseUrl,
+        // Neon's Vercel integration does not set this one
+        authJwksUrl: env.NEON_AUTH_JWKS_URL || `${authBaseUrl}/.well-known/jwks.json`,
     };
 }

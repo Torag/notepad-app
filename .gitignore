@@ -6,6 +6,7 @@
 node_modules/
 dist/
 .neon
+.vercel/
 
 # Logs, test reports and temporary files
 *.log

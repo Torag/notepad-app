@@ -186,6 +186,16 @@ test('a reply that arrives after the account changed is ignored', async (t) => {
     assert.equal((await a.run()).ok, false);
 });
 
+test('a note that the host refuses as too long is named', async (t) => {
+    const server = await withServer(t);
+    const a = await createDevice(server, 'u1');
+    a.notes.createNote('Whole book', 'x'.repeat(800_000));
+    // Vercel refuses requests above 4.5 MB before they reach the server, with a plain-text reply
+    a.onRequest = (url) => url === '/api/notes/sync' && new Response('Request Entity Too Large', { status: 413 });
+    assert.match((await a.run()).error, /“Whole book” is too long to sync/);
+    assert.equal(a.status.state, 'error');
+});
+
 test('one unusual note does not block the others', async (t) => {
     const server = await withServer(t);
     const res = await server.post('/api/notes/sync', {

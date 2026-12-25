@@ -4,17 +4,21 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import esbuild from 'esbuild';
-import { loadLocalEnvFiles } from '../server/env.mjs';
+import { loadLocalEnvFiles } from '../server/local-env.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 // "npm run dev" builds with a source map and without compressed copies
 const IS_DEV = process.argv.includes('--dev');
+// Vercel compresses files itself
+const SKIP_COMPRESSION = IS_DEV || process.argv.includes('--no-compress');
 
 /** Link previews need full addresses, and only the deployment knows its own. */
 function addPublicUrl(html) {
-    if (!process.env.PUBLIC_URL) return html;
-    const address = (file) => new URL(file, process.env.PUBLIC_URL).href;
+    const { PUBLIC_URL, VERCEL_PROJECT_PRODUCTION_URL } = process.env;
+    const base = PUBLIC_URL || (VERCEL_PROJECT_PRODUCTION_URL && `https://${VERCEL_PROJECT_PRODUCTION_URL}`);
+    if (!base) return html;
+    const address = (file) => new URL(file, base).href;
     const tags = [
         `<link rel="canonical" href="${address('/')}">`,
         `<meta property="og:url" content="${address('/')}">`,
@@ -68,7 +72,7 @@ async function build() {
 
     await fs.cp(path.join(ROOT_DIR, 'assets'), path.join(DIST_DIR, 'assets'), { recursive: true });
 
-    if (!IS_DEV) await compressTextFiles();
+    if (!SKIP_COMPRESSION) await compressTextFiles();
 
     console.log('Build succeeded: dist/js/app.bundle.js and static assets generated.');
 }

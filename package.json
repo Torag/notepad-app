@@ -14,16 +14,16 @@
   },
   "dependencies": {
     "@neon/auth": "^0.9.0",
-    "@neon/config": "^1.19.0",
-    "@neon/env": "^2.1.32",
+    "@vercel/functions": "^4.0.8",
     "jose": "^6.2.5",
     "pg": "^8.20.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
+    "@neon/config": "^1.19.0",
     "esbuild": "^0.28.0"
   },
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=22.18.0 <25"
   }
 }

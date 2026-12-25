@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT_DIR, getAppEnv } from './env.mjs';
+import { getAppEnv } from './env.mjs';
+import { ROOT_DIR, loadLocalEnvFiles } from './local-env.mjs';
 import { createDbPool, runMigrations } from './db.mjs';
 import { createAppServer } from './app.mjs';
 
@@ -11,6 +12,7 @@ if (!fs.existsSync(path.join(distDir, 'index.html'))) {
     process.exit(1);
 }
 
+loadLocalEnvFiles();
 const env = getAppEnv();
 await runMigrations(env.databaseUrlUnpooled);
 

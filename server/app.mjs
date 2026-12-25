@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import zlib from 'node:zlib';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { ASSIST_MODES, localAssist } from '../js/local-assist.js';
@@ -19,6 +20,7 @@ import {
     unshareUserNote,
 } from './db.mjs';
 import { createRateLimiter } from './rate-limit.mjs';
+import { buildSecurityHeaders } from './security-headers.mjs';
 
 const ALLOWED_AVATAR_TYPES = new Set([
     'image/png',
@@ -58,11 +60,11 @@ function sendJson(res, status, data) {
         res.writeHead(status, headers).end(body);
         return;
     }
-    // A sync reply holds all of a user's notes
-    zlib.gzip(body, (err, zipped) => {
-        if (!err) headers['Content-Encoding'] = 'gzip';
-        res.writeHead(status, headers).end(err ? body : zipped);
-    });
+    // A sync reply holds all of a user's notes. Vercel limits replies to 4.5 MB unless they are sent in parts.
+    res.writeHead(status, { ...headers, 'Content-Encoding': 'gzip' });
+    const gzip = zlib.createGzip();
+    pipeline(gzip, res, () => {});
+    gzip.end(body);
 }
 
 function escapeHtml(value) {
@@ -152,19 +154,26 @@ class HttpError extends Error {
 }
 
 async function readJsonBody(req, maxBytes) {
-    const chunks = [];
-    let total = 0;
-    for await (const chunk of req) {
-        total += chunk.length;
-        if (total > maxBytes) {
-            throw new HttpError(413, 'Payload too large', { Connection: 'close' });
+    const tooLarge = () => new HttpError(413, 'Payload too large', { Connection: 'close' });
+    let parse;
+    if ('body' in req) {
+        // Vercel has already read the request: req.body holds the parsed JSON, or throws when it is not valid
+        if (Number(req.headers['content-length']) > maxBytes) throw tooLarge();
+        parse = () => req.body;
+    } else {
+        const chunks = [];
+        let total = 0;
+        for await (const chunk of req) {
+            total += chunk.length;
+            if (total > maxBytes) throw tooLarge();
+            chunks.push(chunk);
         }
-        chunks.push(chunk);
+        parse = () => JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
     }
-    const raw = Buffer.concat(chunks).toString('utf8');
+
     let body;
     try {
-        body = raw ? JSON.parse(raw) : {};
+        body = parse();
     } catch {
         throw new HttpError(400, 'Invalid JSON body');
     }
@@ -251,31 +260,6 @@ async function runAiAssist(mode, text) {
     }
 }
 
-function buildSecurityHeaders(authOrigin) {
-    return {
-        // Browsers ignore this one on plain http, so it does not affect local use
-        'Strict-Transport-Security': 'max-age=31536000',
-        'X-Content-Type-Options': 'nosniff',
-        'X-Frame-Options': 'DENY',
-        'Referrer-Policy': 'strict-origin-when-cross-origin',
-        'Permissions-Policy': 'camera=(), geolocation=(), microphone=(self)',
-        'Content-Security-Policy': [
-            "default-src 'self'",
-            "script-src 'self'",
-            "style-src 'self'",
-            // Text color, size and alignment in notes are style attributes; sanitizeRichHtml limits what they hold
-            "style-src-attr 'unsafe-inline'",
-            // Profile pictures may come from Google, GitHub or a pasted address
-            "img-src 'self' data: blob: https: http:",
-            `connect-src 'self' ${authOrigin}`,
-            "object-src 'none'",
-            "base-uri 'none'",
-            `form-action 'self' ${authOrigin}`,
-            "frame-ancestors 'none'",
-        ].join('; '),
-    };
-}
-
 const SHARE_PAGE_HEADERS = {
     'Content-Security-Policy':
         "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -285,12 +269,13 @@ const SHARE_PAGE_HEADERS = {
 };
 
 /**
- * Create the Node.js HTTP server wiring Postgres, Neon Auth JWT verification, and static assets.
+ * Create the function that answers every request: API, shared notes and the app's own files.
  * @param {object} params
+ * @param {string} [params.staticDir] folder with the built app; left out on Vercel, which serves these files itself
  * @param {boolean} [params.trustProxy] take the visitor's address from X-Forwarded-For; only behind your own proxy
  */
-export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyToken, trustProxy = false }) {
-    const resolvedStaticDir = path.resolve(staticDir);
+export function createRequestHandler({ pool, authBaseUrl, jwksUrl, staticDir, verifyToken, trustProxy = false }) {
+    const resolvedStaticDir = staticDir && path.resolve(staticDir);
     const jwks = verifyToken ? null : createRemoteJWKSet(new URL(jwksUrl));
     const issuer = new URL(authBaseUrl).origin;
     const securityHeaders = buildSecurityHeaders(issuer);
@@ -540,14 +525,16 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
 
         if (pathname.startsWith('/api/')) throw new HttpError(404, 'API route not found');
 
-        if (method === 'GET' || method === 'HEAD') {
+        if (method !== 'GET' && method !== 'HEAD') {
+            sendText(res, 405, 'Method Not Allowed');
+        } else if (resolvedStaticDir) {
             await serveStatic(pathname, req, res);
-            return;
+        } else {
+            sendText(res, 404, 'Not Found');
         }
-        sendText(res, 405, 'Method Not Allowed');
     }
 
-    return http.createServer(async (req, res) => {
+    return async (req, res) => {
         for (const [name, value] of Object.entries(securityHeaders)) res.setHeader(name, value);
         try {
             await handleRequest(req, res);
@@ -571,5 +558,9 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
             }
             sendJson(res, status, { error: isExpected ? err.message : 'Internal server error' });
         }
-    });
+    };
+}
+
+export function createAppServer(options) {
+    return http.createServer(createRequestHandler(options));
 }

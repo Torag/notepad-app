@@ -1,6 +1,7 @@
+import http from 'node:http';
 import { PGlite } from '@electric-sql/pglite';
 import { MIGRATION_SQL } from '../server/db.mjs';
-import { createAppServer } from '../server/app.mjs';
+import { createAppServer, createRequestHandler } from '../server/app.mjs';
 import { createNotesStore } from '../js/notes-store.js';
 import { createTodosStore } from '../js/todos-store.js';
 import { createTagsStore } from '../js/tags-store.js';
@@ -10,8 +11,11 @@ import { createNeonSyncManager } from '../js/neon-sync.js';
 // Devices replace the global fetch, so keep the original
 const realFetch = globalThis.fetch;
 
-/** Start the real server on a free port with an in-memory Postgres. The bearer token is the user id. */
-export async function startServer(options = {}) {
+/**
+ * Start the real server on a free port with an in-memory Postgres. The bearer token is the user id.
+ * With `wrap`, a host's own code runs around the request handler.
+ */
+export async function startServer({ wrap, ...options } = {}) {
     // PGlite would take the stand-in window for a real browser
     delete globalThis.window;
     const db = new PGlite();
@@ -21,14 +25,15 @@ export async function startServer(options = {}) {
         const res = await db.query(sql, params);
         return { rows: res.rows, rowCount: res.affectedRows || res.rows.length };
     };
-    const server = createAppServer({
+    const params = {
         pool: { query, connect: async () => ({ query, release() {} }) },
         authBaseUrl: 'https://auth.example/db',
         jwksUrl: 'https://auth.example/jwks',
-        staticDir: options.staticDir || import.meta.dirname,
+        staticDir: import.meta.dirname,
         verifyToken: async (token) => ({ sub: token }),
         ...options,
-    });
+    };
+    const server = wrap ? http.createServer(wrap(createRequestHandler(params))) : createAppServer(params);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
     return {
@@ -102,8 +107,8 @@ export async function createDevice(server, user, { browser = createBrowser(), si
         globalThis.fetch = async (url, init) => {
             if (device.offline) throw new TypeError('Failed to fetch');
             device.requests.push({ url, body: init?.body ? JSON.parse(init.body) : null });
-            if (device.onRequest) await device.onRequest(url);
-            return realFetch(server.base + url, init);
+            const reply = await device.onRequest?.(url);
+            return reply || realFetch(server.base + url, init);
         };
     };
     device.wake();
