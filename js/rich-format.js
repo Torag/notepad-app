@@ -1,13 +1,14 @@
 export const RICH_DOC_PREFIX = '<!--rich-doc-->';
 
+// Longest note that can be shared: the server cleans its HTML on every visit
+export const MAX_SHARED_CHARS = 1_000_000;
+
 const ALLOWED_TAGS = new Set([
     'p', 'div', 'br', 'h1', 'h2', 'h3',
     'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del',
     'mark', 'span', 'font', 'ul', 'ol', 'li',
     'blockquote', 'pre', 'code', 'a', 'hr', 'sub', 'sup',
 ]);
-
-const STRIP_WITH_CONTENT_RE = /<(script|style|title|iframe|object|embed|svg|math)\b[^>]*>[\s\S]*?<\/\1>/gi;
 
 const SAFE_STYLE_PROPS = new Set([
     'color',
@@ -78,6 +79,52 @@ function parseAttributes(attrText) {
     return attrs;
 }
 
+/** Remove comments. Text after one that never ends is kept. */
+function stripComments(html) {
+    let out = '';
+    let pos = 0;
+    let start;
+    while ((start = html.indexOf('<!--', pos)) !== -1) {
+        const end = html.indexOf('-->', start + 4);
+        if (end === -1) break;
+        out += html.slice(pos, start);
+        pos = end + 3;
+    }
+    return out + html.slice(pos);
+}
+
+/**
+ * Remove these elements together with everything inside them.
+ * The next ">" and the next closing tags are remembered instead of searched again for every tag:
+ * a search per tag would let a small crafted note keep the server busy for minutes.
+ */
+function stripWithContent(html) {
+    const openRe = /<(script|style|title|iframe|object|embed|svg|math)\b/gi;
+    const nextClose = new Map(); // tag -> where its next closing tag starts, Infinity when there is none
+    let nextGt = -1;
+    let out = '';
+    let pos = 0;
+    let open;
+    while ((open = openRe.exec(html)) !== null) {
+        if (nextGt < openRe.lastIndex) {
+            nextGt = html.indexOf('>', openRe.lastIndex);
+            if (nextGt === -1) break;
+        }
+        const tag = open[1].toLowerCase();
+        if ((nextClose.get(tag) ?? -1) <= nextGt) {
+            const closeRe = new RegExp(`</${tag}>`, 'gi');
+            closeRe.lastIndex = nextGt + 1;
+            nextClose.set(tag, closeRe.exec(html)?.index ?? Infinity);
+        }
+        const close = nextClose.get(tag);
+        if (close === Infinity) continue;
+        out += html.slice(pos, open.index);
+        pos = close + tag.length + 3;
+        openRe.lastIndex = pos;
+    }
+    return out + html.slice(pos);
+}
+
 /**
  * Strictly allowlist-sanitize rich HTML (safe for both Node.js and browser).
  * Drops dangerous tags/attributes/URLs while preserving Word/Google Docs formatting.
@@ -85,12 +132,11 @@ function parseAttributes(attrText) {
  * removing one tag can never join the text around it into a new tag.
  */
 export function sanitizeRichHtml(html) {
-    const cleaned = String(html || '')
-        .replace(/\u0000/g, '')
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(STRIP_WITH_CONTENT_RE, '');
+    const cleaned = stripWithContent(stripComments(String(html || '').replace(/\u0000/g, '')));
 
-    return cleaned.replace(/<[!?][^<>]*>|<(\/?)([a-z][a-z0-9:-]*)([^<>]*)>|[<>]/gi, (token, slash, rawTag, rawAttrs) => {
+    // The (?!…) stops the engine from trying every shorter tag name when no ">" follows
+    const tokenRe = /<[!?][^<>]*>|<(\/?)([a-z][a-z0-9:-]*)(?![a-z0-9:-])([^<>]*)>|[<>]/gi;
+    return cleaned.replace(tokenRe, (token, slash, rawTag, rawAttrs) => {
         if (token === '<') return '&lt;';
         if (token === '>') return '&gt;';
         if (!rawTag) return '';

@@ -4,7 +4,6 @@ import {
     RICH_DOC_PREFIX,
     contentToEditorHtml,
     editorHtmlToStoredContent,
-    plainTextToRichHtml,
     richToPlainText,
     richToWhatsApp,
     richToWordDocHtml,
@@ -85,6 +84,31 @@ test('leftover angle brackets can never become a tag', () => {
         assert.equal(sanitizeRichHtml(clean), clean);
     }
     assert.equal(sanitizeRichHtml('<![if !supportLists]>a<![endif]><p>1 &lt; 2</p>'), 'a<p>1 &lt; 2</p>');
+});
+
+test('cleaning crafted text stays fast', () => {
+    const fill = (part) => part.repeat(Math.ceil(300_000 / part.length));
+    for (const html of [
+        fill('<script '),
+        fill('<script>'),
+        fill('<script><style><title><iframe><object><embed><svg><math>'),
+        fill('<!--'),
+        `<${fill('a')}`,
+        fill('<'),
+    ]) {
+        const start = performance.now();
+        sanitizeRichHtml(html);
+        // About 0.1 s; a search that starts over for every tag takes many times longer
+        assert.ok(performance.now() - start < 2000, html.slice(0, 20));
+    }
+});
+
+test('text around an unclosed tag or comment is kept', () => {
+    assert.equal(sanitizeRichHtml('a<script>b'), 'ab');
+    assert.equal(sanitizeRichHtml('a<script>b<style>c</style>d'), 'abd');
+    assert.equal(sanitizeRichHtml('a<!-- b -->c<!-- d'), 'ac&lt;!-- d');
+    assert.equal(sanitizeRichHtml('a<SCRIPT>b</script>c<script>d</Script >e'), 'acde');
+    assert.equal(sanitizeRichHtml('<title>x<b>y</b></title><b>z</b>'), '<b>z</b>');
 });
 
 test('opening and saving a plain note never changes its lines', () => {

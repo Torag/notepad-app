@@ -1,12 +1,48 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import esbuild from 'esbuild';
+import { loadLocalEnvFiles } from '../server/env.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
+// "npm run dev" builds with a source map and without compressed copies
+const IS_DEV = process.argv.includes('--dev');
+
+/** Link previews need full addresses, and only the deployment knows its own. */
+function addPublicUrl(html) {
+    if (!process.env.PUBLIC_URL) return html;
+    const address = (file) => new URL(file, process.env.PUBLIC_URL).href;
+    const tags = [
+        `<link rel="canonical" href="${address('/')}">`,
+        `<meta property="og:url" content="${address('/')}">`,
+        `<meta property="og:image" content="${address('/assets/icon-512.png')}">`,
+    ];
+    return html.replace('</head>', () => `    ${tags.join('\n    ')}\n</head>`);
+}
+
+/** Store compressed copies next to the text files, so that the server never has to compress them. */
+async function compressTextFiles() {
+    const brotli = promisify(zlib.brotliCompress);
+    const gzip = promisify(zlib.gzip);
+    for (const name of await fs.readdir(DIST_DIR, { recursive: true })) {
+        if (!/\.(?:html|css|js|svg|webmanifest)$/.test(name)) continue;
+        const file = path.join(DIST_DIR, name);
+        const data = await fs.readFile(file);
+        await fs.writeFile(`${file}.br`, await brotli(data));
+        await fs.writeFile(`${file}.gz`, await gzip(data));
+    }
+}
 
 async function build() {
+    loadLocalEnvFiles();
+
+    // index.html with the bundled script; done first, so that a wrong PUBLIC_URL stops the build with dist/ intact
+    const indexHtml = await fs.readFile(path.join(ROOT_DIR, 'index.html'), 'utf8');
+    const builtHtml = addPublicUrl(indexHtml.replace('src="js/app.js"', 'src="js/app.bundle.js"'));
+
     await fs.rm(DIST_DIR, { recursive: true, force: true });
     await fs.mkdir(path.join(DIST_DIR, 'js'), { recursive: true });
     await fs.mkdir(path.join(DIST_DIR, 'css'), { recursive: true });
@@ -21,20 +57,18 @@ async function build() {
         platform: 'browser',
         target: ['es2022'],
         minify: true,
-        sourcemap: true,
+        sourcemap: IS_DEV,
     });
 
-    // Build index.html referencing bundled script
-    const indexHtml = await fs.readFile(path.join(ROOT_DIR, 'index.html'), 'utf8');
-    const builtHtml = indexHtml.replace('src="js/app.js"', 'src="js/app.bundle.js"');
-    await fs.writeFile(path.join(DIST_DIR, 'index.html'), builtHtml, 'utf8');
-
     // Copy static assets
+    await fs.writeFile(path.join(DIST_DIR, 'index.html'), builtHtml, 'utf8');
     await fs.copyFile(path.join(ROOT_DIR, 'css', 'styles.css'), path.join(DIST_DIR, 'css', 'styles.css'));
     await fs.copyFile(path.join(ROOT_DIR, 'manifest.webmanifest'), path.join(DIST_DIR, 'manifest.webmanifest'));
     await fs.copyFile(path.join(ROOT_DIR, 'sw.js'), path.join(DIST_DIR, 'sw.js'));
 
     await fs.cp(path.join(ROOT_DIR, 'assets'), path.join(DIST_DIR, 'assets'), { recursive: true });
+
+    if (!IS_DEV) await compressTextFiles();
 
     console.log('Build succeeded: dist/js/app.bundle.js and static assets generated.');
 }

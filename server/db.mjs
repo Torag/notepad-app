@@ -3,6 +3,9 @@ import pg from 'pg';
 
 const { Pool, Client } = pg;
 
+// Long enough for a sleeping Neon database to wake up; without it a request could wait forever
+const CONNECT_TIMEOUT_MS = 10_000;
+
 /**
  * Create a module-scoped pooled pg client for runtime app queries.
  * @param {string} connectionString
@@ -12,6 +15,7 @@ export function createDbPool(connectionString) {
         connectionString,
         max: 5,
         idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     });
     pool.on('error', (err) => {
         console.error('Unexpected Postgres pool error:', err.message);
@@ -90,7 +94,10 @@ export const MIGRATION_SQL = `
  * @param {string} unpooledConnectionString
  */
 export async function runMigrations(unpooledConnectionString) {
-    const client = new Client({ connectionString: unpooledConnectionString });
+    const client = new Client({
+        connectionString: unpooledConnectionString,
+        connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    });
     await client.connect();
     try {
         await client.query(MIGRATION_SQL);
@@ -144,22 +151,6 @@ function mapDbRow(row) {
         updatedAt: Number(row.updated_at),
         deletedAt: row.deleted_at !== null && row.deleted_at !== undefined ? Number(row.deleted_at) : null,
     };
-}
-
-/**
- * Fetch all notes (including recent tombstones) scoped to a single user.
- * @param {pg.Pool} pool
- * @param {string} userId
- */
-export async function getUserNotes(pool, userId) {
-    const { rows } = await pool.query(
-        `SELECT id, title, content, pinned, tag, created_at, updated_at, deleted_at
-         FROM public.notes
-         WHERE user_id = $1 AND purged = false
-         ORDER BY pinned DESC, updated_at DESC`,
-        [userId]
-    );
-    return rows.map(mapDbRow);
 }
 
 /**
@@ -337,20 +328,6 @@ function mapTodoRow(row) {
         updatedAt: Number(row.updated_at),
         deletedAt: row.deleted_at !== null && row.deleted_at !== undefined ? Number(row.deleted_at) : null,
     };
-}
-
-/**
- * Fetch all todos (including recent tombstones) scoped to a user.
- */
-export async function getUserTodos(pool, userId) {
-    const { rows } = await pool.query(
-        `SELECT id, text, completed, due_at, notified_at, created_at, updated_at, deleted_at
-         FROM public.todos
-         WHERE user_id = $1
-         ORDER BY completed ASC, COALESCE(due_at, 9223372036854775807) ASC, updated_at DESC`,
-        [userId]
-    );
-    return rows.map(mapTodoRow);
 }
 
 /**

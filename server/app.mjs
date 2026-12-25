@@ -1,16 +1,16 @@
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { ASSIST_MODES, localAssist } from '../js/local-assist.js';
-import { RICH_DOC_PREFIX, isRichContent, sanitizeRichHtml } from '../js/rich-format.js';
+import { MAX_SHARED_CHARS, RICH_DOC_PREFIX, isRichContent, sanitizeRichHtml } from '../js/rich-format.js';
 import {
     deleteUserAccount,
     deleteUserAvatar,
     getSharedNote,
     getUserAvatar,
-    getUserNotes,
-    getUserTodos,
     saveUserAvatar,
     shareUserNote,
     syncUserLibrary,
@@ -29,6 +29,10 @@ const ALLOWED_AVATAR_TYPES = new Set([
 const MAX_AVATAR_BYTES = 512 * 1024;
 // The app uploads in batches of about 2 MB; this leaves room for one very large note
 const MAX_SYNC_BODY = 16 * 1024 * 1024;
+// One shared note: a character takes up to 6 bytes in JSON
+const MAX_SHARE_BODY = 7 * 1024 * 1024;
+const MAX_SMALL_BODY = 1024 * 1024;
+const MIN_GZIP_BYTES = 4096;
 const MAX_AI_CHARS = 12000;
 
 const MINUTE = 60 * 1000;
@@ -45,13 +49,20 @@ const MIME_TYPES = {
     '.map': 'application/json; charset=utf-8',
 };
 
+const accepts = (req, encoding) => String(req.headers['accept-encoding'] || '').includes(encoding);
+
 function sendJson(res, status, data) {
-    const body = JSON.stringify(data);
-    res.writeHead(status, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
+    const body = Buffer.from(JSON.stringify(data));
+    const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+    if (body.length < MIN_GZIP_BYTES || !accepts(res.req, 'gzip')) {
+        res.writeHead(status, headers).end(body);
+        return;
+    }
+    // A sync reply holds all of a user's notes
+    zlib.gzip(body, (err, zipped) => {
+        if (!err) headers['Content-Encoding'] = 'gzip';
+        res.writeHead(status, headers).end(err ? body : zipped);
     });
-    res.end(body);
 }
 
 function escapeHtml(value) {
@@ -63,30 +74,30 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
-function renderSharedHtmlPage(note) {
-    const titleEsc = escapeHtml(note.title || 'Shared Note');
-    const isRich = isRichContent(note.content);
-    const bodyHtml = isRich
-        ? sanitizeRichHtml(note.content.slice(RICH_DOC_PREFIX.length))
-        : escapeHtml(note.content);
-    const updatedStr = escapeHtml(new Date(note.updatedAt).toLocaleString());
-
+/** The page behind a share link. `title` and `meta` are plain text; `bodyHtml` must already be safe. */
+function renderSharePage({ title, meta = '', bodyHtml, isPlainText = false }) {
+    const titleEsc = escapeHtml(title);
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${titleEsc} — Shared Note</title>
+<meta name="description" content="A note shared with Notepad.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Notepad">
+<meta property="og:title" content="${titleEsc}">
+<meta property="og:description" content="A note shared with Notepad.">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <style>
   :root { color-scheme: light dark; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f3f4f6; color: #18181b; padding: 24px 16px; }
-  @media (prefers-color-scheme: dark) { body { background: #111113; color: #f4f4f5; } .card { background: #1c1c1f !important; border-color: #323238 !important; } .meta { color: #a1a1aa !important; } code, pre { background: #242428 !important; } }
+  @media (prefers-color-scheme: dark) { body { background: #111113; color: #f4f4f5; } .card { background: #1c1c1f !important; border-color: #323238 !important; } .meta { color: #a1a1aa !important; } code, pre { background: #242428 !important; } a { color: #6ea8fe !important; } }
   .card { max-width: 760px; margin: 0 auto; background: #ffffff; border: 1px solid #e4e4e7; border-radius: 14px; padding: 24px; box-shadow: 0 10px 28px rgba(0,0,0,0.08); }
   .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid rgba(127,127,127,0.2); padding-bottom: 12px; margin-bottom: 16px; }
   h1 { margin: 0; font-size: 1.35rem; }
   .meta { font-size: 0.8rem; color: #71717a; }
-  .body { line-height: 1.65; ${isRich ? '' : 'white-space: pre-wrap; '}overflow-wrap: break-word; }
+  .body { line-height: 1.65; ${isPlainText ? 'white-space: pre-wrap; ' : ''}overflow-wrap: break-word; }
   .body h1 { font-size: 1.5rem; margin: 0.5rem 0; }
   .body h2 { font-size: 1.25rem; margin: 0.5rem 0; }
   .body h3 { font-size: 1.08rem; margin: 0.4rem 0; }
@@ -102,16 +113,34 @@ function renderSharedHtmlPage(note) {
   <article class="card">
     <div class="top">
       <h1>${titleEsc}</h1>
-      <span class="meta">Updated ${updatedStr}</span>
+      <span class="meta">${escapeHtml(meta)}</span>
     </div>
     <div class="body">${bodyHtml}</div>
     <div class="actions">
-      <span class="meta">Read-only shared note</span>
+      <span class="meta">Notepad by Torag</span>
       <a href="/">Open Notepad App</a>
     </div>
   </article>
 </body>
 </html>`;
+}
+
+function renderSharedNote(note) {
+    const isRich = isRichContent(note.content);
+    // The server's own time zone means nothing to the reader, so name the one used
+    const updated = new Date(note.updatedAt).toLocaleString('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'UTC',
+    });
+    return renderSharePage({
+        title: note.title || 'Shared Note',
+        meta: `Read-only · Updated ${updated} UTC`,
+        bodyHtml: isRich
+            ? sanitizeRichHtml(note.content.slice(RICH_DOC_PREFIX.length))
+            : escapeHtml(note.content),
+        isPlainText: !isRich,
+    });
 }
 
 class HttpError extends Error {
@@ -224,6 +253,8 @@ async function runAiAssist(mode, text) {
 
 function buildSecurityHeaders(authOrigin) {
     return {
+        // Browsers ignore this one on plain http, so it does not affect local use
+        'Strict-Transport-Security': 'max-age=31536000',
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'DENY',
         'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -264,6 +295,7 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
     const issuer = new URL(authBaseUrl).origin;
     const securityHeaders = buildSecurityHeaders(issuer);
     const limiter = createRateLimiter();
+    let warnedAboutProxy = false;
 
     async function authenticate(req) {
         const authHeader = req.headers.authorization;
@@ -303,6 +335,12 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
             // The last entry is the one our own proxy added; earlier ones can be made up by the visitor
             const last = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
             if (last) return last;
+        } else if (req.headers['x-forwarded-for'] && !warnedAboutProxy) {
+            warnedAboutProxy = true;
+            console.warn(
+                'Requests seem to come through a proxy, so all visitors share one rate limit. ' +
+                    'If your host runs the app behind its own proxy, set TRUST_PROXY=1.'
+            );
         }
         return req.socket.remoteAddress || 'unknown';
     }
@@ -312,7 +350,13 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
         res.end(text);
     }
 
-    async function serveStatic(pathname, res) {
+    function sendSharePage(res, status, html) {
+        for (const [name, value] of Object.entries(SHARE_PAGE_HEADERS)) res.setHeader(name, value);
+        res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(html);
+    }
+
+    async function serveStatic(pathname, req, res) {
         const rel = pathname === '/' ? 'index.html' : decodePart(pathname).replace(/^[\\/]+/, '');
         const fullPath = path.resolve(resolvedStaticDir, rel);
         const inside = path.relative(resolvedStaticDir, fullPath);
@@ -326,15 +370,25 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
             return;
         }
 
-        let data;
-        try {
-            data = await fs.readFile(fullPath);
-        } catch {
-            sendText(res, 404, 'Not Found');
+        // The build stores compressed copies next to the text files
+        for (const [encoding, suffix] of [['br', '.br'], ['gzip', '.gz'], ['', '']]) {
+            if (encoding && !accepts(req, encoding)) continue;
+            const data = await fs.readFile(fullPath + suffix).catch(() => null);
+            if (!data) continue;
+
+            const etag = `"${crypto.createHash('sha1').update(data).digest('base64url')}"`;
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Vary', 'Accept-Encoding');
+            res.setHeader('ETag', etag);
+            if (String(req.headers['if-none-match'] || '').includes(etag)) {
+                res.writeHead(304).end();
+                return;
+            }
+            if (encoding) res.setHeader('Content-Encoding', encoding);
+            res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length }).end(data);
             return;
         }
-        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
-        res.end(data);
+        sendText(res, 404, 'Not Found');
     }
 
     async function handleSync(req, res, userId, { field, sync }) {
@@ -372,16 +426,8 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
                 sendJson(res, 200, { authUrl: authBaseUrl });
                 return;
 
-            case 'GET /api/notes':
-                sendJson(res, 200, { notes: await getUserNotes(pool, await requireUser(req)) });
-                return;
-
             case 'POST /api/notes/sync':
                 await handleSync(req, res, await requireUser(req), { field: 'notes', sync: syncUserNotes });
-                return;
-
-            case 'GET /api/todos':
-                sendJson(res, 200, { todos: await getUserTodos(pool, await requireUser(req)) });
                 return;
 
             case 'POST /api/todos/sync':
@@ -395,9 +441,12 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
             case 'POST /api/notes/share': {
                 const userId = await requireUser(req);
                 limit('share', userId, 30);
-                const body = await readJsonBody(req, MAX_SYNC_BODY);
+                const body = await readJsonBody(req, MAX_SHARE_BODY);
                 if (typeof body.noteId !== 'string' || !body.noteId.trim()) {
                     throw new HttpError(400, 'Expected { noteId, title, content }');
+                }
+                if (typeof body.content === 'string' && body.content.length > MAX_SHARED_CHARS) {
+                    throw new HttpError(413, 'This note is too long to share.');
                 }
                 const shared = await shareUserNote(pool, userId, {
                     noteId: body.noteId,
@@ -414,7 +463,7 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
             case 'POST /api/ai/assist': {
                 const userId = await requireUser(req);
                 limit('ai', userId, 10);
-                const body = await readJsonBody(req, MAX_SYNC_BODY);
+                const body = await readJsonBody(req, MAX_SMALL_BODY);
                 const mode = body.mode ?? 'summarize';
                 if (!ASSIST_MODES.includes(mode)) throw new HttpError(400, 'Unknown assistant action');
                 const text = typeof body.text === 'string' ? body.text : '';
@@ -431,7 +480,7 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
             case 'POST /api/profile/avatar': {
                 const userId = await requireUser(req);
                 limit('avatar', userId, 10);
-                const body = await readJsonBody(req, 1024 * 1024);
+                const body = await readJsonBody(req, MAX_SMALL_BODY);
                 const contentType = typeof body.contentType === 'string' ? body.contentType.toLowerCase() : '';
                 const dataBase64 = typeof body.dataBase64 === 'string' ? body.dataBase64 : '';
                 if (!ALLOWED_AVATAR_TYPES.has(contentType)) {
@@ -465,15 +514,11 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
         }
 
         if (method === 'GET' && pathname.startsWith('/share/')) {
+            limit('share-view', getClientAddress(req), 60);
             const shareId = decodePart(pathname.slice('/share/'.length));
             const shared = shareId ? await getSharedNote(pool, shareId) : null;
-            for (const [name, value] of Object.entries(SHARE_PAGE_HEADERS)) res.setHeader(name, value);
-            if (!shared) {
-                sendText(res, 404, 'Shared note not found or link was revoked.');
-                return;
-            }
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-            res.end(renderSharedHtmlPage(shared));
+            if (!shared) throw new HttpError(404, 'Not Found');
+            sendSharePage(res, 200, renderSharedNote(shared));
             return;
         }
 
@@ -496,7 +541,7 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
         if (pathname.startsWith('/api/')) throw new HttpError(404, 'API route not found');
 
         if (method === 'GET' || method === 'HEAD') {
-            await serveStatic(pathname, res);
+            await serveStatic(pathname, req, res);
             return;
         }
         sendText(res, 405, 'Method Not Allowed');
@@ -516,9 +561,15 @@ export function createAppServer({ pool, authBaseUrl, jwksUrl, staticDir, verifyT
             if (isExpected) {
                 for (const [name, value] of Object.entries(err.headers)) res.setHeader(name, value);
             }
-            sendJson(res, isExpected ? err.status : 500, {
-                error: isExpected ? err.message : 'Internal server error',
-            });
+            const status = isExpected ? err.status : 500;
+            if (String(req.url).startsWith('/share/')) {
+                let text = 'This note is not shared any more, or the link is incomplete.';
+                if (status === 429) text = err.message;
+                if (status === 500) text = 'Something went wrong. Please try again in a moment.';
+                sendSharePage(res, status, renderSharePage({ title: 'Note not available', bodyHtml: `<p>${text}</p>` }));
+                return;
+            }
+            sendJson(res, status, { error: isExpected ? err.message : 'Internal server error' });
         }
     });
 }

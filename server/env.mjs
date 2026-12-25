@@ -14,28 +14,7 @@ export function loadLocalEnvFiles() {
         const filePath = path.join(ROOT_DIR, filename);
         if (!fs.existsSync(filePath)) continue;
 
-        if (typeof process.loadEnvFile === 'function') {
-            process.loadEnvFile(filePath);
-        } else {
-            const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
-            for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed || trimmed.startsWith('#')) continue;
-                const eqIdx = trimmed.indexOf('=');
-                if (eqIdx === -1) continue;
-                const key = trimmed.slice(0, eqIdx).trim();
-                let value = trimmed.slice(eqIdx + 1).trim();
-                if (
-                    (value.startsWith('"') && value.endsWith('"')) ||
-                    (value.startsWith("'") && value.endsWith("'"))
-                ) {
-                    value = value.slice(1, -1);
-                }
-                if (!(key in process.env)) {
-                    process.env[key] = value;
-                }
-            }
-        }
+        process.loadEnvFile(filePath);
         break;
     }
 }

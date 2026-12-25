@@ -4,6 +4,10 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import { PGlite } from '@electric-sql/pglite';
+import { MAX_SHARED_CHARS } from '../js/rich-format.js';
+import { MIGRATION_SQL } from '../server/db.mjs';
 import { startServer } from './helpers.mjs';
 
 function rawRequest(port, target) {
@@ -115,4 +119,99 @@ test('the app page allows text styles in notes but no inline scripts', async (t)
     const policy = (await fetch(server.base + '/')).headers.get('content-security-policy');
     assert.match(policy, /style-src-attr 'unsafe-inline'/);
     assert.match(policy, /script-src 'self';/);
+});
+
+test('a share link that does not work shows a readable page', async (t) => {
+    const server = await startServer();
+    t.after(() => server.close());
+    for (const [link, status] of [['/share/nothing-here', 404], ['/share/', 404], ['/share/%', 400]]) {
+        const page = await fetch(server.base + link);
+        assert.equal(page.status, status, link);
+        assert.match(page.headers.get('content-type'), /text\/html/);
+        assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+        assert.match(await page.text(), /This note is not shared any more/);
+    }
+    let last;
+    for (let i = 0; i < 60; i += 1) last = await fetch(`${server.base}/share/x`);
+    assert.equal(last.status, 429);
+    assert.match(await last.text(), /Too many requests/);
+    assert.equal((await fetch(server.base + '/api/health')).status, 200, 'the rest of the app keeps working');
+});
+
+test('a note that is too long cannot be shared', async (t) => {
+    const server = await startServer();
+    t.after(() => server.close());
+    const share = (length) => server.post('/api/notes/share', { noteId: 'n', title: 'T', content: 'অ'.repeat(length) });
+    await server.post('/api/notes/sync', { notes: [{ id: 'n', title: 'T', content: 'c' }] });
+    assert.equal((await share(MAX_SHARED_CHARS)).status, 200);
+    assert.equal((await share(MAX_SHARED_CHARS + 1)).status, 413);
+});
+
+test('details of a server problem never reach the visitor', async (t) => {
+    const log = t.mock.method(console, 'error', () => {});
+    const fail = async () => {
+        throw new Error('SECRET at postgresql://user:pw@host');
+    };
+    const server = await startServer({ pool: { query: fail, connect: fail } });
+    t.after(() => server.close());
+    const replies = [
+        await fetch(`${server.base}/api/health`),
+        await fetch(`${server.base}/share/abc`),
+        await fetch(`${server.base}/api/notes/sync`, {
+            method: 'POST',
+            headers: { authorization: 'Bearer u1' },
+            body: '{"notes":[]}',
+        }),
+    ];
+    for (const reply of replies) {
+        assert.equal(reply.status, 500);
+        assert.doesNotMatch(await reply.text(), /SECRET|postgresql|\.mjs/);
+    }
+    assert.equal(log.mock.callCount(), 3, 'the server log has them');
+});
+
+test('files are sent compressed, and not again while they are unchanged', async (t) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'notepad-'));
+    await fs.writeFile(path.join(dir, 'index.html'), 'as is');
+    await fs.writeFile(path.join(dir, 'index.html.gz'), zlib.gzipSync('from gzip'));
+    await fs.writeFile(path.join(dir, 'index.html.br'), zlib.brotliCompressSync('from brotli'));
+    await fs.writeFile(path.join(dir, 'app.js'), 'no compressed copy');
+    const server = await startServer({ staticDir: dir });
+    t.after(async () => {
+        await server.close();
+        await fs.rm(dir, { recursive: true });
+    });
+    const get = (file, headers) => fetch(server.base + file, { headers });
+    for (const [encoding, text] of [['gzip, br', 'from brotli'], ['gzip', 'from gzip'], ['identity', 'as is']]) {
+        const first = await get('/', { 'accept-encoding': encoding });
+        assert.equal(await first.text(), text);
+        assert.equal(first.headers.get('vary'), 'Accept-Encoding');
+        const etag = first.headers.get('etag');
+        assert.equal((await get('/', { 'accept-encoding': encoding, 'if-none-match': `W/${etag}` })).status, 304);
+        assert.equal((await get('/', { 'accept-encoding': encoding, 'if-none-match': '"other"' })).status, 200);
+    }
+    assert.equal(await (await get('/app.js', { 'accept-encoding': 'br' })).text(), 'no compressed copy');
+    assert.equal((await get('/index.html.br')).status, 404);
+
+    const reply = await server.post('/api/notes/sync', { notes: [{ id: 'n', title: 'T', content: 'x'.repeat(9000) }] });
+    assert.equal(reply.headers.get('content-encoding'), 'gzip');
+    assert.equal(reply.body.notes[0].content.length, 9000);
+});
+
+test('starting on a database of the first version keeps every row, also the second time', async () => {
+    const db = new PGlite();
+    await db.exec(`
+        CREATE TABLE public.notes (
+            id text NOT NULL, user_id text NOT NULL, title text NOT NULL DEFAULT 'Untitled Note',
+            content text NOT NULL DEFAULT '', created_at bigint NOT NULL, updated_at bigint NOT NULL,
+            deleted_at bigint, PRIMARY KEY (user_id, id)
+        );
+        INSERT INTO public.notes (id, user_id, title, content, created_at, updated_at)
+        VALUES ('n', 'u1', 'Old', 'keep me', 1, 2);
+    `);
+    await db.exec(MIGRATION_SQL);
+    await db.exec(MIGRATION_SQL);
+    const { rows } = await db.query('SELECT content, pinned, tag, purged FROM public.notes');
+    assert.deepEqual(rows, [{ content: 'keep me', pinned: false, tag: '', purged: false }]);
+    await db.close();
 });
