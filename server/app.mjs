@@ -21,7 +21,7 @@ import {
     unshareUserNote,
 } from './db.mjs';
 import { createRateLimiter } from './rate-limit.mjs';
-import { buildSecurityHeaders } from './security-headers.mjs';
+import { SECURITY_HEADERS } from './security-headers.mjs';
 
 const ALLOWED_AVATAR_TYPES = new Set([
     'image/png',
@@ -279,7 +279,6 @@ export function createRequestHandler({ pool, authBaseUrl, jwksUrl, staticDir, ve
     const resolvedStaticDir = staticDir && path.resolve(staticDir);
     const jwks = verifyToken ? null : createRemoteJWKSet(new URL(jwksUrl));
     const issuer = new URL(authBaseUrl).origin;
-    const securityHeaders = buildSecurityHeaders(issuer);
     const limiter = createRateLimiter();
     let warnedAboutProxy = false;
 
@@ -571,7 +570,7 @@ export function createRequestHandler({ pool, authBaseUrl, jwksUrl, staticDir, ve
     }
 
     return async (req, res) => {
-        for (const [name, value] of Object.entries(securityHeaders)) res.setHeader(name, value);
+        for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
         try {
             await handleRequest(req, res);
         } catch (err) {

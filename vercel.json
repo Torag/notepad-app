@@ -1,0 +1,56 @@
+{
+    "$schema": "https://openapi.vercel.sh/vercel.json",
+    "framework": null,
+    "buildCommand": "npm run build -- --no-compress && npm run db:migrate",
+    "outputDirectory": "dist",
+    "devCommand": "npm run dev",
+    "functions": {
+        "api/index.mjs": {
+            "regions": [
+                "sin1"
+            ],
+            "maxDuration": 60
+        }
+    },
+    "rewrites": [
+        {
+            "source": "/api/(.*)",
+            "destination": "/api"
+        },
+        {
+            "source": "/share/(.*)",
+            "destination": "/api"
+        }
+    ],
+    "headers": [
+        {
+            "source": "/((?!api/|share/).*)",
+            "headers": [
+                {
+                    "key": "Strict-Transport-Security",
+                    "value": "max-age=31536000"
+                },
+                {
+                    "key": "X-Content-Type-Options",
+                    "value": "nosniff"
+                },
+                {
+                    "key": "X-Frame-Options",
+                    "value": "DENY"
+                },
+                {
+                    "key": "Referrer-Policy",
+                    "value": "strict-origin-when-cross-origin"
+                },
+                {
+                    "key": "Permissions-Policy",
+                    "value": "camera=(), geolocation=(), microphone=(self)"
+                },
+                {
+                    "key": "Content-Security-Policy",
+                    "value": "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+                }
+            ]
+        }
+    ]
+}

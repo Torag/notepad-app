@@ -4,7 +4,7 @@ import { createDbPool } from '../server/db.mjs';
 import { getAppEnv } from '../server/env.mjs';
 
 // On Vercel this one function answers /api/* and /share/*; everything else is a static file.
-// See vercel.mjs, which also sets up the database during the build.
+// See vercel.json, which also sets up the database during the build.
 
 const env = getAppEnv();
 

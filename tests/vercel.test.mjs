@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getAppEnv } from '../server/env.mjs';
+import { SECURITY_HEADERS } from '../server/security-headers.mjs';
 import { startServer } from './helpers.mjs';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..');
@@ -56,10 +57,10 @@ test('the function answers the API and shared notes, and leaves files to Vercel'
 test('files on Vercel get the same security headers as from the own server', async (t) => {
     const server = await startServer();
     t.after(() => server.close());
-    const { config } = await importWithSettings('vercel.mjs', { NEON_AUTH_BASE_URL: 'https://auth.example/db' });
+    const config = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'vercel.json'), 'utf8'));
     const own = (await fetch(server.base + '/')).headers;
     const [{ headers }] = config.headers;
-    assert.ok(headers.some(({ key }) => key === 'Content-Security-Policy'));
+    assert.deepEqual(Object.fromEntries(headers.map(({ key, value }) => [key, value])), SECURITY_HEADERS);
     for (const { key, value } of headers) assert.equal(own.get(key), value, key);
     for (const file of Object.keys(config.functions)) assert.ok(fs.existsSync(path.join(ROOT_DIR, file)), file);
 });

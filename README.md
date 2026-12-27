@@ -48,17 +48,17 @@ Neon's connection strings contain `sslmode=require`, which makes the database dr
 
 ### On Vercel
 
-[vercel.mjs](vercel.mjs) holds all build settings, so there is nothing to fill in except the variables.
+[vercel.json](vercel.json) holds all build settings, so there is nothing to fill in except the variables.
 
 1. [Import the repository](https://vercel.com/new). Before the first deployment, add `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `NEON_AUTH_BASE_URL`. The first deployment is public right away.
 2. Give these variables to **Production** only. If the import page does not offer the choice, change it afterwards under *Environment Variables* in the project. Preview deployments then stop with "Missing settings" instead of working on your live database. For previews with a database of their own, connect the project through [Neon's Vercel integration](https://neon.com/docs/guides/neon-managed-vercel-integration).
-3. Deploy. Every deployment builds the app and adds missing database tables and columns. It never removes any.
+3. Deploy. Every deployment builds the app and adds missing database tables and columns. It never removes any. After that, every push to `main` goes live by itself.
 4. In Neon Auth, add the exact address of the app, such as `https://your-app.vercel.app`, as a trusted domain. Sign-in does not work without it. Do not add `https://*.vercel.app`, which would trust every site on Vercel.
 5. Work through Neon's [production checklist](https://neon.com/docs/auth/production-checklist).
 
 Good to know:
 
-- The API runs in Singapore (`regions` in `vercel.mjs`), next to the database it was written for. If your Neon project is somewhere else, change it to the [nearest region](https://vercel.com/docs/regions#region-list).
+- The API runs in Singapore (`regions` in `vercel.json`), next to the database it was written for. If your Neon project is somewhere else, change it to the [nearest region](https://vercel.com/docs/regions#region-list).
 - Vercel accepts at most 4.5 MB per request. That is about 4.5 million Latin or 1.5 million Bengali letters in one note.
 - Rate limits are counted per running copy of the function. For a strict limit, add a rule in Vercel's firewall.
 - Keep *Enable access to System Environment Variables* switched on in the project settings. The app needs it for link previews and to close unused database connections.
@@ -79,7 +79,7 @@ Any host that runs a Node.js server works. Static hosting such as GitHub Pages i
 | --- | --- |
 | `js/`, `css/`, `index.html`, `sw.js` | The app in the browser |
 | `server/` | Web server, API and database queries |
-| `api/index.mjs`, `vercel.mjs` | The same API as a Vercel function, and the Vercel settings |
+| `api/index.mjs`, `vercel.json` | The same API as a Vercel function, and the Vercel settings |
 | `scripts/build.mjs` | Builds everything into `dist/` |
 | `tests/` | Automated tests |
 
