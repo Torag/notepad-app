@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +26,23 @@ function addPublicUrl(html) {
         `<meta property="og:image" content="${address('/assets/icon-512.png')}">`,
     ];
     return html.replace('</head>', () => `    ${tags.join('\n    ')}\n</head>`);
+}
+
+/**
+ * Give the script and the styles an address that changes with their content. Otherwise a browser can combine
+ * a new page with an old script, which the page's new security headers may then block.
+ */
+async function addVersions() {
+    const pages = ['index.html', 'sw.js'].map((name) => path.join(DIST_DIR, name));
+    for (const file of ['js/app.bundle.js', 'css/styles.css']) {
+        const data = await fs.readFile(path.join(DIST_DIR, file));
+        const version = crypto.createHash('sha256').update(data).digest('hex').slice(0, 12);
+        for (const page of pages) {
+            const text = await fs.readFile(page, 'utf8');
+            if (!text.includes(file)) throw new Error(`${path.basename(page)} does not mention ${file}`);
+            await fs.writeFile(page, text.replaceAll(file, `${file}?v=${version}`), 'utf8');
+        }
+    }
 }
 
 /** Store compressed copies next to the text files, so that the server never has to compress them. */
@@ -71,6 +89,8 @@ async function build() {
     await fs.copyFile(path.join(ROOT_DIR, 'sw.js'), path.join(DIST_DIR, 'sw.js'));
 
     await fs.cp(path.join(ROOT_DIR, 'assets'), path.join(DIST_DIR, 'assets'), { recursive: true });
+
+    await addVersions();
 
     if (!SKIP_COMPRESSION) await compressTextFiles();
 
