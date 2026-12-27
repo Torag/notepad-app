@@ -75,7 +75,7 @@ export function createBrowser({ quota = Infinity } = {}) {
 
 /** Point the app's storage helpers at this browser. */
 export function use(browser) {
-    globalThis.window = { localStorage: browser.localStorage };
+    globalThis.window = { localStorage: browser.localStorage, location: { origin: 'https://app.example' } };
 }
 
 export function openTab(browser) {

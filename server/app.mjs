@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { ASSIST_MODES, localAssist } from '../js/local-assist.js';
 import { MAX_SHARED_CHARS, RICH_DOC_PREFIX, isRichContent, sanitizeRichHtml } from '../js/rich-format.js';
+import { forwardAuthRequest, isAuthRoute, isGuessableRoute } from './auth-proxy.mjs';
 import {
     deleteUserAccount,
     deleteUserAvatar,
@@ -159,7 +160,7 @@ async function readJsonBody(req, maxBytes) {
     if ('body' in req) {
         // Vercel has already read the request: req.body holds the parsed JSON, or throws when it is not valid
         if (Number(req.headers['content-length']) > maxBytes) throw tooLarge();
-        parse = () => req.body;
+        parse = () => req.body ?? {};
     } else {
         const chunks = [];
         let total = 0;
@@ -386,15 +387,50 @@ export function createRequestHandler({ pool, authBaseUrl, jwksUrl, staticDir, ve
         sendJson(res, 200, Array.isArray(result) ? { [field]: result } : result);
     }
 
+    async function handleAuth(req, res, method, name, search) {
+        if (!isAuthRoute(method, name)) throw new HttpError(404, 'API route not found');
+        if (isGuessableRoute(name)) limit('sign-in', getClientAddress(req), 20);
+
+        const { host, origin } = req.headers;
+        // Browsers name the calling site on every POST. Another site must not act for a signed-in visitor.
+        if (method === 'POST' && (!origin || !URL.canParse(origin) || new URL(origin).host !== host)) {
+            throw new HttpError(403, 'This request did not come from the app.');
+        }
+        const proto = (trustProxy && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()) || 'http';
+        const body = method === 'POST' ? await readJsonBody(req, MAX_SMALL_BODY) : undefined;
+
+        let reply;
+        try {
+            reply = await forwardAuthRequest({
+                authBaseUrl,
+                method,
+                name,
+                search,
+                origin: method === 'POST' ? origin : `${proto}://${host}`,
+                headers: req.headers,
+                body,
+            });
+        } catch (err) {
+            console.error('Sign-in service not reachable:', err);
+            throw new HttpError(502, 'The sign-in service is not answering. Please try again in a moment.');
+        }
+        res.writeHead(reply.status, reply.headers).end(reply.body);
+    }
+
     async function handleRequest(req, res) {
         const method = (req.method || 'GET').toUpperCase();
         const target = req.url || '/';
         if (!target.startsWith('/')) throw new HttpError(400, 'Bad request');
-        const { pathname } = new URL(`http://localhost${target}`);
+        const { pathname, search } = new URL(`http://localhost${target}`);
         const route = `${method} ${pathname}`;
 
         if (pathname.startsWith('/api/') || pathname.startsWith('/share/')) {
             limit('address', getClientAddress(req), 600);
+        }
+
+        if (pathname.startsWith('/api/auth/')) {
+            await handleAuth(req, res, method, pathname.slice('/api/auth/'.length), search);
+            return;
         }
 
         switch (route) {
@@ -556,7 +592,9 @@ export function createRequestHandler({ pool, authBaseUrl, jwksUrl, staticDir, ve
                 sendSharePage(res, status, renderSharePage({ title: 'Note not available', bodyHtml: `<p>${text}</p>` }));
                 return;
             }
-            sendJson(res, status, { error: isExpected ? err.message : 'Internal server error' });
+            const message = isExpected ? err.message : 'Internal server error';
+            // The sign-in client looks for "message"
+            sendJson(res, status, String(req.url).startsWith('/api/auth/') ? { error: message, message } : { error: message });
         }
     };
 }

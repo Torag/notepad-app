@@ -117,7 +117,9 @@ export function createNeonSyncManager({
             if (!cfg || !isValidHttpUrl(cfg.authUrl)) {
                 throw new Error('Cloud authentication is not configured on the server.');
             }
-            resolvedAuthUrl = cfg.authUrl.replace(/\/+$/, '');
+            // Not cfg.authUrl itself: Safari refuses login cookies from another site, so the server passes requests on.
+            // The sign-in client needs a full address.
+            resolvedAuthUrl = `${window.location.origin}/api/auth`;
         }
 
         authClient = createClient(resolvedAuthUrl);
